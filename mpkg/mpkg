@@ -230,6 +230,8 @@ cmd_info() {
         if [[ -n "${dest}" ]]; then
             printf '%-12s %s\n' "tree:"  "${MPKG_SOFT}/${dest}"
             printf '%-12s %s\n' "files:" "$( [[ -f "${files}" ]] && wc -l < "${files}" || echo 0 )"
+            mpkg::kept_unlinked "${p}" \
+                && printf '%-12s %s\n' "linked:" "no, in the store only (mpkg venv add <env> ${p}; mpkg link ${p})"
         else
             printf '%-12s %s\n' "tree:"  "managed by the upstream installer"
         fi
@@ -295,6 +297,7 @@ cmd_relink() {
     while IFS= read -r p; do
         dest="$(mpkg::db_dest "${p}")"
         [[ -n "${dest}" && -d "${MPKG_SOFT}/${dest}" ]] || continue
+        mpkg::kept_unlinked "${p}" && continue
         mpkg::head "relinking ${p}"
         mpkg::link "${p}" "${dest}" || mpkg::warn "${p}: relink incomplete"
     done < <(mpkg::db_list)

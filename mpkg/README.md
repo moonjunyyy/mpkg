@@ -197,6 +197,20 @@ configure scripts need their dependencies' headers and libraries there;
 `venv add` installs anything missing into the base first. Packages managed by
 their own installers (rust, nodejs, uv, rvm, lean, texlive) have no tree and
 are skipped.
+
+A package can declare that the base prefix is not where it belongs
+(`MPKG_UNLINKED=1`): it is installed into the store and left unlinked, and an
+environment is how it comes into view. `gcc` is one -- as a second compiler
+in the base prefix it would be `cc` for every build after it:
+
+```
+mpkg venv create gcc gcc               # builds it (GCC's own bootstrap), links it here only
+mpkg venv run gcc -- gcc --version
+```
+
+`mpkg link <pkg>` puts such a package into the base prefix after all, and
+`mpkg unlink <pkg>` takes it out again; `relink` and `doctor` leave it as it
+is either way.
 Libraries resolve through the base prefix's `lib/` at run time (rpath), so a
 pinned tree keeps using the base's current copy of a shared library with the
 same soname.
@@ -399,6 +413,25 @@ system when pkg-config finds them, otherwise from GTK's Meson wraps. zathura
 is built to look for plugins in `$MPKG_PREFIX/lib/zathura`, where each
 plugin's links land. GTK's GSettings schemas are compiled in
 `$MPKG_PREFIX/share/glib-2.0/schemas`, found through `XDG_DATA_DIRS`.
+
+## GCC
+
+`mpkg install gcc` builds the newest GCC release with the machine's compiler
+and then with itself: GCC's three-stage bootstrap, which also compares the
+last two stages. gmp, mpfr, mpc and isl are built in its tree. It takes long
+(the compiler is built three times); `MPKG_GCC_BOOTSTRAP=no` builds it once,
+and `MPKG_GCC_LANGUAGES` (default `c,c++`) is what `--enable-languages` gets.
+The tree stays in the store, unlinked (see "Environments"), with `cc` and
+`c++` in its `bin/` beside `gcc` and `g++`: in an environment that holds it,
+every name is this compiler, and what it builds finds its `libstdc++` while
+the environment is active.
+
+It is built from its own tree and the system alone: the prefix's headers
+and libraries are out of view for the whole build, and configure gets no
+`CFLAGS`, so GCC's own defaults apply. GCC needs an assembler and a linker
+(the system's binutils) and compiles against the system's C library, whose
+headers have to be installed; the C library is the one part of a toolchain
+mpkg does not build.
 
 ## Go
 

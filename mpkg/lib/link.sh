@@ -197,7 +197,9 @@ mpkg::unlink_manifest() {
 
 # unlink_tree <target-prefix> <manifest> [<tree>] — drop a package's links:
 # those its manifest lists or, for a tree linked before there were manifests,
-# whatever links stand where its entries go.
+# the links to its entries that stand where they go. With no manifest to say
+# whose a link is, one that leads elsewhere is another package's (the cc of
+# the seed compiler, where an unlinked gcc has a bin/cc too) and stays.
 mpkg::unlink_tree() {
     local into="$1" manifest="$2" root="${3:-}" rel target n=0
     if [[ -f "${manifest}" ]]; then
@@ -207,9 +209,18 @@ mpkg::unlink_tree() {
     [[ -n "${root}" && -d "${root}" ]] || return 0
     while IFS= read -r -d '' rel; do
         target="${into}/${rel}"
-        [[ -L "${target}" ]] && { rm -f "${target}"; n=$(( n + 1 )); }
+        [[ -L "${target}" && "${target}" -ef "${root}/${rel}" ]] && { rm -f "${target}"; n=$(( n + 1 )); }
     done < <(mpkg::link_entries "${root}")
     mpkg::step "removed ${n} links"
+}
+
+# Is <name> a package that is left unlinked (MPKG_UNLINKED), and still so? One
+# that `mpkg link` put into the base prefix has a manifest there, and is from
+# then on treated like any other, until `mpkg unlink`.
+mpkg::kept_unlinked() {
+    [[ -f "$(mpkg::db_files "$1")" ]] && return 1
+    mpkg::exists "$1" || return 1
+    [[ "$(mpkg::meta "$1" unlinked 2>/dev/null)" == 1 ]]
 }
 
 # The store tree the database records for <name>, or nothing.

@@ -139,6 +139,7 @@ mpkg::doc_database() {
             mpkg::doc_problem "${p}: its tree ${MPKG_SOFT}/${dest} is gone"
             MPKG_DOC_REINSTALL+=("${p}")
         elif [[ ! -f "$(mpkg::db_files "${p}")" ]]; then
+            mpkg::kept_unlinked "${p}" && continue     # in the store only, as it declares
             mpkg::doc_problem "${p}: installed but never linked (no link manifest)"
             MPKG_DOC_RELINK+=("${p}")
         fi

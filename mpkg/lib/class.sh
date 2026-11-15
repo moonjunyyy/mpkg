@@ -106,6 +106,11 @@ mpkg::fields_reset() {
     MPKG_REQUIRES_CMD=()
     # Commands this package puts on PATH, for the above.
     MPKG_PROVIDES_CMD=()
+    # 1: installed into the store and left unlinked -- not in the base prefix,
+    # where it would stand in front of something for everything else (a second
+    # compiler). `mpkg venv add` puts it into an environment; `mpkg link`, into
+    # the base prefix after all.
+    MPKG_UNLINKED=0
 
     # What the package adds to every shell, and to the builds after it
     # (lib/shell.sh): MPKG_ENV directives, plus mpkg_shell_env / mpkg_shell_rc.
