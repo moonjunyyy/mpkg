@@ -21,8 +21,11 @@ mpkg::db_dest()    { mpkg::db_get "$1" dest; }
 
 mpkg::db_put() {
     local name="$1" version="$2" dest="$3" kind="$4"; shift 4
-    local rec tmp
+    local rec tmp claim
     rec="$(mpkg::db_record "${name}")"
+    # What the user chose for the package in the prefix (mpkg link) is not the
+    # install's to forget.
+    claim="$(mpkg::db_get "${name}" claim 2>/dev/null)"
     # Written aside and renamed, so an interrupted write never leaves a
     # truncated record. The dot name keeps db_list's glob from seeing it.
     tmp="${MPKG_DB}/.${name}.tmp.$$"
@@ -34,6 +37,20 @@ mpkg::db_put() {
         printf 'depends=%s\n'  "$*"
         printf 'date=%s\n'     "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         printf 'prefix=%s\n'   "${MPKG_PREFIX}"
+        [[ -z "${claim}" ]] || printf 'claim=%s\n' "${claim}"
+    } > "${tmp}" && mv -f "${tmp}" "${rec}"
+}
+
+# db_set <name> <key> [<value>] — set one field of a record; with no value,
+# take the field out.
+mpkg::db_set() {
+    local name="$1" key="$2" value="${3:-}" rec tmp
+    rec="$(mpkg::db_record "${name}")"
+    [[ -f "${rec}" ]] || return 1
+    tmp="${MPKG_DB}/.${name}.tmp.$$"
+    {
+        grep -v "^${key}=" "${rec}"
+        [[ -z "${value}" ]] || printf '%s=%s\n' "${key}" "${value}"
     } > "${tmp}" && mv -f "${tmp}" "${rec}"
 }
 

@@ -84,6 +84,33 @@ used as they are. A link into the store is a package's and is never written
 through; one whose tree is gone -- what a removed package left -- is deleted
 on the way, as `mpkg prune` would.
 
+In the prefix a tree shows under two kinds of name. Every command is linked
+under its tree's name as well -- `bin/git-2.56.1-git` beside `bin/git` --
+which no other tree can want, so two packages with a command of the same
+name never hide one another altogether. The plain paths (`bin/git`,
+`lib/...`) are what a package claims, and a path that is in several trees
+goes to the strongest claim:
+
+| `MPKG_CLAIM` | the package |
+| --- | --- |
+| `take` (the default) | takes its plain paths |
+| `yield` | takes them until a package that takes them is there (`zig-cc`: its `ar`, `ranlib` and `ld` are stand-ins) |
+| `none` | takes no plain path: only its commands, under the tree's name (`gcc`: `gcc-16.2.0-gcc`) |
+
+Between equal claims the package that has a path keeps it, and the one being
+linked is told. `mpkg link <pkg>` is your choice: the package takes its plain
+paths, from an equal claim too, and even where it declares less (which is
+remembered across upgrades). `mpkg unlink <pkg>` gives them up again and
+leaves the names under the tree's. A path a package lets go of -- unlinked,
+removed, or upgraded to a version without it -- passes to the strongest of
+the other packages that have it. An environment is a choice in itself, so in
+one `none` counts as `take`.
+
+Only commands have the second name: a library or a header is found by the
+one name it has, which is why a `none` package's are not linked at all. And
+a program that decides what to do from the name it is called by (`unxz`, which
+is `xz`) may not know itself under the tree's name.
+
 ## Commands
 
 | command | what it does |
@@ -95,7 +122,9 @@ on the way, as `mpkg prune` would.
 | `list` / `available` | installed / installable |
 | `info <pkg>` | metadata, dependencies, install state |
 | `deps <pkg>` / `order <pkg>...` | dependency tree / resolved install order |
-| `link`, `unlink`, `relink`, `prune` | repair the symlink farm |
+| `link <pkg>` | link a package into the prefix as your choice: it takes its plain names (see "Layout") |
+| `unlink <pkg>` | the package gives its plain names up; its files and the names under its tree's stay |
+| `relink`, `prune` | repair the symlink farm: link everything as it claims; drop links to trees that are gone |
 | `adopt` | register trees already in `soft/` that predate the database |
 | `doctor [--fix]` | check the prefix and every link in it (see below) |
 | `venv <sub> ...` | environments: create, add, rm, update, list, delete, activate, run |
@@ -198,19 +227,16 @@ configure scripts need their dependencies' headers and libraries there;
 their own installers (rust, nodejs, uv, rvm, lean, texlive) have no tree and
 are skipped.
 
-A package can declare that the base prefix is not where it belongs
-(`MPKG_UNLINKED=1`): it is installed into the store and left unlinked, and an
-environment is how it comes into view. `gcc` is one -- as a second compiler
-in the base prefix it would be `cc` for every build after it:
+What a package claims of the base prefix's plain names (`MPKG_CLAIM`, see
+"Layout") does not bind an environment, which is a choice in itself. A
+package that claims `none` there -- `gcc`, which as a second compiler in the
+base prefix would be `cc` for every build after it -- is under its plain
+names in an environment:
 
 ```
-mpkg venv create gcc gcc               # builds it (GCC's own bootstrap), links it here only
-mpkg venv run gcc -- gcc --version
+mpkg venv create gcc gcc               # builds it (GCC's own bootstrap)
+mpkg venv run gcc -- gcc --version     # in the base prefix: gcc-16.2.0-gcc --version
 ```
-
-`mpkg link <pkg>` puts such a package into the base prefix after all, and
-`mpkg unlink <pkg>` takes it out again; `relink` and `doctor` leave it as it
-is either way.
 Libraries resolve through the base prefix's `lib/` at run time (rpath), so a
 pinned tree keeps using the base's current copy of a shared library with the
 same soname.
@@ -421,10 +447,11 @@ and then with itself: GCC's three-stage bootstrap, which also compares the
 last two stages. gmp, mpfr, mpc and isl are built in its tree. It takes long
 (the compiler is built three times); `MPKG_GCC_BOOTSTRAP=no` builds it once,
 and `MPKG_GCC_LANGUAGES` (default `c,c++`) is what `--enable-languages` gets.
-The tree stays in the store, unlinked (see "Environments"), with `cc` and
-`c++` in its `bin/` beside `gcc` and `g++`: in an environment that holds it,
-every name is this compiler, and what it builds finds its `libstdc++` while
-the environment is active.
+It claims no plain name (`MPKG_CLAIM=none`, see "Layout"): in the base
+prefix it is `gcc-16.2.0-gcc`, `gcc-16.2.0-g++` and so on, and nothing of it
+stands in `lib/`. Its tree has `cc` and `c++` beside `gcc` and `g++`: in an
+environment that holds it every name is this compiler, and what it builds
+finds its `libstdc++` while the environment is active.
 
 It is built from its own tree and the system alone: the prefix's headers
 and libraries are out of view for the whole build, and configure gets no

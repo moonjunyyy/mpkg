@@ -106,11 +106,11 @@ mpkg::fields_reset() {
     MPKG_REQUIRES_CMD=()
     # Commands this package puts on PATH, for the above.
     MPKG_PROVIDES_CMD=()
-    # 1: installed into the store and left unlinked -- not in the base prefix,
-    # where it would stand in front of something for everything else (a second
-    # compiler). `mpkg venv add` puts it into an environment; `mpkg link`, into
-    # the base prefix after all.
-    MPKG_UNLINKED=0
+    # What the package claims of the plain paths of the base prefix, where
+    # another package may have the same ones (lib/link.sh): take; yield, to a
+    # package that takes them; none, its commands being linked under the
+    # tree's name only.
+    MPKG_CLAIM="take"
 
     # What the package adds to every shell, and to the builds after it
     # (lib/shell.sh): MPKG_ENV directives, plus mpkg_shell_env / mpkg_shell_rc.
@@ -197,6 +197,10 @@ mpkg::class_load() {
     . "${file}" || { mpkg::err "failed to load package script ${file}"; return 1; }
     mpkg::class_seal
     mpkg::optional describe
+    case "${MPKG_CLAIM}" in
+        take|yield|none) ;;
+        *) mpkg::err "${name}: MPKG_CLAIM is '${MPKG_CLAIM}' (take, yield or none)"; return 1 ;;
+    esac
     mpkg::archive_requires
 }
 

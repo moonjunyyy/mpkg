@@ -97,12 +97,6 @@ mpkg::report_versions() {
 
 mpkg_link() {
     cd "${MPKG_WORK}" || return 1
-    # Declared unlinked: the tree stays in the store -- unless the version
-    # before it was linked by hand, whose links this one then takes over.
-    if (( MPKG_UNLINKED )) && [[ ! -f "$(mpkg::db_files "${MPKG_NAME}")" ]]; then
-        mpkg::step "left unlinked, in the store only: mpkg venv add <env> ${MPKG_NAME} (or: mpkg link ${MPKG_NAME})"
-        return 0
-    fi
     # In place of the previous version's links, which stay as they are if
     # this tree cannot be linked: mpkg::link checks before it changes anything.
     mpkg::link "${MPKG_NAME}" "${MPKG_DEST_NAME}"

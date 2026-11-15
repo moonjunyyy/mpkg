@@ -44,14 +44,17 @@ mpkg::doc_read_links() {
 # MPKG_DOC_VERDICT to ok | relink | force | reinstall (the worst found).
 mpkg::doc_manifest() {
     local label="$1" into="$2" root="$3" manifest="$4"
-    local rel t want cur
+    local rel src t want cur
     local missing=0 elsewhere=0 shadowed=0 damaged=0
     local -a eg=()
 
     while IFS= read -r rel; do
         [[ -n "${rel}" ]] || continue
+        # "<path><TAB><entry>": a link named otherwise than the entry it leads
+        # to (a command under its tree's name).
+        src="${rel#*$'\t'}"; rel="${rel%%$'\t'*}"
         t="${into}/${rel}"
-        want="${root}/${rel}"
+        want="${root}/${src}"
         MPKG_DOC_CLAIMED[$t]=1
         if [[ -n "${MPKG_DOC_LINKS[$t]+set}" ]]; then
             cur="${MPKG_DOC_LINKS[$t]}"
@@ -139,7 +142,6 @@ mpkg::doc_database() {
             mpkg::doc_problem "${p}: its tree ${MPKG_SOFT}/${dest} is gone"
             MPKG_DOC_REINSTALL+=("${p}")
         elif [[ ! -f "$(mpkg::db_files "${p}")" ]]; then
-            mpkg::kept_unlinked "${p}" && continue     # in the store only, as it declares
             mpkg::doc_problem "${p}: installed but never linked (no link manifest)"
             MPKG_DOC_RELINK+=("${p}")
         fi

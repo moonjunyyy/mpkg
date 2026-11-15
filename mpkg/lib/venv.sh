@@ -147,7 +147,8 @@ mpkg::venv_link_pkg() {
     local old; old="$(mpkg::venv_get "${env}" "${pkg}" dest 2>/dev/null)"
 
     [[ -d "${MPKG_SOFT}/${tree}" ]] || { mpkg::err "${pkg}: ${MPKG_SOFT}/${tree} is missing"; return 1; }
-    mpkg::link_tree "${MPKG_SOFT}/${tree}" "${dir}" "${rec}.files" "${old:+${MPKG_SOFT}/${old}}" || return 1
+    local MPKG_VIEW="${env}"
+    mpkg::link_tree "${MPKG_SOFT}/${tree}" "${dir}" "${rec}.files" "${old:+${MPKG_SOFT}/${old}}" "${pkg}" || return 1
     printf 'name=%s\nversion=%s\ndest=%s\ndate=%s\n' "${pkg}" "${version}" "${tree}" \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${rec}"
     [[ -n "${old}" && "${old}" != "${tree}" ]] && mpkg::store_release "${old}"
@@ -159,7 +160,8 @@ mpkg::venv_unlink_pkg() {
     local dir; dir="$(mpkg::venv_dir "${env}")"
     local rec; rec="$(mpkg::venv_rec "${env}" "${pkg}")"
     local tree; tree="$(mpkg::venv_get "${env}" "${pkg}" dest)" || return 0
-    mpkg::unlink_manifest "${dir}" "${rec}.files"
+    local MPKG_VIEW="${env}"
+    mpkg::unlink_pkg "${dir}" "${pkg}"
     rm -f "${rec}"
     find "${dir}" -mindepth 1 -path "${dir}/.mpkg" -prune -o -type d -empty -print 2>/dev/null \
         | sort -r | while IFS= read -r d; do rmdir "${d}" 2>/dev/null; done

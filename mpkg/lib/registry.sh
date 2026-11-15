@@ -7,7 +7,7 @@ declare -A MPKG_META_SEEN=()
 declare -A MPKG_META_TITLE=() MPKG_META_KIND=() MPKG_META_DESC=()
 declare -A MPKG_META_DEPS=()  MPKG_META_OPTDEPS=() MPKG_META_PROBE=()
 declare -A MPKG_META_HOME=()  MPKG_META_REQS=() MPKG_META_PROVIDES=()
-declare -A MPKG_META_UNLINKED=()
+declare -A MPKG_META_CLAIM=()
 
 # Every installable package: packages/*.sh minus the *common.sh base classes.
 mpkg::available() {
@@ -39,7 +39,7 @@ mpkg::meta_load() {
         printf 'optdeps\t%s\n'    "${MPKG_OPTDEPENDS[*]:-}"
         printf 'reqs\t%s\n'       "${MPKG_REQUIRES_CMD[*]:-}"
         printf 'provides\t%s\n'   "${MPKG_PROVIDES_CMD[*]:-}"
-        printf 'unlinked\t%s\n'   "${MPKG_UNLINKED:-0}"
+        printf 'claim\t%s\n'      "${MPKG_CLAIM:-take}"
     )"
     rc=$?
     (( rc != 0 )) && { mpkg::err "cannot read metadata for '${name}'"; return 1; }
@@ -55,7 +55,7 @@ mpkg::meta_load() {
             optdeps) MPKG_META_OPTDEPS[$name]="${val}" ;;
             reqs)    MPKG_META_REQS[$name]="${val}" ;;
             provides) MPKG_META_PROVIDES[$name]="${val}" ;;
-            unlinked) MPKG_META_UNLINKED[$name]="${val}" ;;
+            claim)   MPKG_META_CLAIM[$name]="${val}" ;;
         esac
     done <<< "${out}"
     MPKG_META_SEEN[$name]=1
@@ -73,7 +73,7 @@ mpkg::meta() {
         deps)    printf '%s' "${MPKG_META_DEPS[$name]}" ;;
         optdeps) printf '%s' "${MPKG_META_OPTDEPS[$name]}" ;;
         reqs)    printf '%s' "${MPKG_META_REQS[$name]}" ;;
-        unlinked) printf '%s' "${MPKG_META_UNLINKED[$name]}" ;;
+        claim)   printf '%s' "${MPKG_META_CLAIM[$name]}" ;;
     esac
 }
 

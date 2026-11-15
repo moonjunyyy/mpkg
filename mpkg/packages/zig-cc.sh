@@ -14,6 +14,10 @@
 # the Command Line Tools' (the SDK's frameworks are nothing zig carries). And
 # not for c++ alone: a machine with a C compiler and no C++ compiler would end
 # up building with two toolchains.
+#
+# Its names are a stand-in's (MPKG_CLAIM=yield): a package that has the real
+# thing -- binutils' ar, ranlib and ld -- takes them, and gets them back to
+# these when it goes.
 
 mpkg_inherit pkgcommon
 
@@ -25,6 +29,7 @@ MPKG_PROBE_CMD="zig"
 MPKG_DEPENDS=(zig)
 MPKG_DESTDIR='zig-cc-${version}'
 [[ "${_OS}" == macos ]] || MPKG_PROVIDES_CMD=(cc)
+MPKG_CLAIM="yield"
 
 # zig cc traps on undefined behaviour unless an optimization level is given;
 # no cc does that unasked.

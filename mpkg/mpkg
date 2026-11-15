@@ -71,9 +71,9 @@ commands:
   info <pkg>           metadata, dependencies and install state
   deps <pkg>           dependency tree
   order <pkg>...       the resolved install order
-  link <pkg>           re-link an installed package into the prefix
-  unlink <pkg>         remove a package's links, keeping its files
-  relink               re-link everything (repairs a damaged prefix)
+  link <pkg>           link a package into the prefix as your choice: it takes its names
+  unlink <pkg>         the package gives its plain names up; files and name-version links stay
+  relink               re-link everything as it claims (repairs a damaged prefix)
   prune                delete links pointing at packages that are gone
   adopt                register package trees already in soft/ into the database
   doctor [--fix]       check the prefix for known breakages, optionally repair
@@ -230,8 +230,21 @@ cmd_info() {
         if [[ -n "${dest}" ]]; then
             printf '%-12s %s\n' "tree:"  "${MPKG_SOFT}/${dest}"
             printf '%-12s %s\n' "files:" "$( [[ -f "${files}" ]] && wc -l < "${files}" || echo 0 )"
-            mpkg::kept_unlinked "${p}" \
-                && printf '%-12s %s\n' "linked:" "no, in the store only (mpkg venv add <env> ${p}; mpkg link ${p})"
+            # What it claims of the prefix's plain names, where that is not
+            # simply all of them, and the commands another package has.
+            local MPKG_VIEW="" declared="$(mpkg::meta "${p}" claim)" unheld
+            mpkg::view_claim "${p}"
+            if [[ "${MPKG_VIEW_CLAIM}" != "${declared:-take}" ]]; then
+                printf '%-12s %s\n' "claims:" "${MPKG_VIEW_CLAIM} (chosen with mpkg link; it declares ${declared})"
+            elif [[ "${MPKG_VIEW_CLAIM}" == none ]]; then
+                printf '%-12s %s\n' "claims:" "none: its commands are ${dest}-<command> (mpkg venv add <env> ${p}; mpkg link ${p})"
+            elif [[ "${MPKG_VIEW_CLAIM}" == yield ]]; then
+                printf '%-12s %s\n' "claims:" "yield: its plain names give way to a package that takes them"
+            fi
+            if [[ "${MPKG_VIEW_CLAIM}" != none ]]; then
+                unheld="$(mpkg::link_unheld "${p}" | tr '\n' ' ')"
+                [[ -n "${unheld// /}" ]] && printf '%-12s %s\n' "not held:" "${unheld% }(${dest}-<command> each)"
+            fi
         else
             printf '%-12s %s\n' "tree:"  "managed by the upstream installer"
         fi
@@ -279,7 +292,7 @@ cmd_link() {
         dest="$(mpkg::db_dest "${p}")"
         [[ -n "${dest}" ]] || { mpkg::err "${p} is not installed"; return 1; }
         mpkg::head "linking ${p}"
-        mpkg::link "${p}" "${dest}" || return 1
+        mpkg::link_chosen "${p}" "${dest}" || return 1
     done
 }
 
@@ -288,7 +301,7 @@ cmd_unlink() {
     local p
     for p in "${ARGS[@]}"; do
         mpkg::head "unlinking ${p}"
-        mpkg::unlink "${p}"
+        mpkg::withdraw "${p}"
     done
 }
 
@@ -297,7 +310,6 @@ cmd_relink() {
     while IFS= read -r p; do
         dest="$(mpkg::db_dest "${p}")"
         [[ -n "${dest}" && -d "${MPKG_SOFT}/${dest}" ]] || continue
-        mpkg::kept_unlinked "${p}" && continue
         mpkg::head "relinking ${p}"
         mpkg::link "${p}" "${dest}" || mpkg::warn "${p}: relink incomplete"
     done < <(mpkg::db_list)

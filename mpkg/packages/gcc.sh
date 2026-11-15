@@ -5,10 +5,12 @@
 # tree (contrib/download_prerequisites), so the result needs no library of
 # theirs.
 #
-# Left unlinked (MPKG_UNLINKED). In the base prefix a second compiler would be
-# cc for every build after it, and its libstdc++ and libgcc_s would stand in
-# lib/ in front of the system's for everything that runs. It is put in view
-# where it is wanted:
+# It claims no plain name (MPKG_CLAIM=none). In the base prefix a second
+# compiler would be cc for every build after it, and its libstdc++ and
+# libgcc_s would stand in lib/ in front of the system's for everything that
+# runs. So there it is gcc-<version>-gcc, gcc-<version>-g++ and so on, and
+# nothing else of it is linked. Under its plain names it is where it is
+# wanted:
 #
 #   mpkg venv create gcc gcc        # or: mpkg venv add <env> gcc
 #   mpkg_activate gcc               # gcc, g++, cc and c++ are this GCC now
@@ -22,11 +24,11 @@
 mpkg_inherit gnucommon
 
 MPKG_TITLE="GCC"
-MPKG_DESC="The GNU Compiler Collection, bootstrapped from the machine's compiler; in the store only"
+MPKG_DESC="The GNU Compiler Collection, bootstrapped from the machine's compiler; gcc-<version>-gcc in the prefix"
 MPKG_HOMEPAGE="https://gcc.gnu.org/"
 MPKG_PROBE_CMD="gcc"
 MPKG_REQUIRES_CMD=(cc c++ make bzip2)
-MPKG_UNLINKED=1
+MPKG_CLAIM="none"
 
 # The front ends to build, as --enable-languages takes them.
 : "${MPKG_GCC_LANGUAGES:=c,c++}"
