@@ -44,10 +44,12 @@ done
 state="${prefix}/var/mpkg"
 seed="${state}/stage0"
 
-# Is <path> a bash the engine runs on?
+# Is <path> a bash the engine runs on? Asked in words every shell reads the
+# same way: <path> may be some other shell, to which (( a >= b )) is a command
+# with its output sent to a file named "=".
 s0_fit() {
     [ -f "$1" ] && [ -x "$1" ] \
-        && "$1" -c "(( BASH_VERSINFO[0] >= ${MPKG_BASH_MIN} ))" 2>/dev/null
+        && "$1" -c "[ \"\${BASH_VERSINFO:-0}\" -ge ${MPKG_BASH_MIN} ]" 2>/dev/null
 }
 
 # A bash that stays, in ${bash}: the prefix's own, the first fit one on PATH,
