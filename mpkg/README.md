@@ -456,10 +456,16 @@ zig's own libc++.
 `zig-cc` provides `cc`, so on a machine without one `mpkg install git` plans
 `jq zig zig-cc make ...` by itself, and from `make` on everything is built as
 usual. It is not selected on macOS (the Command Line Tools are the compiler
-there), nor to fill in for a missing `c++` next to an existing `cc`. Nothing
-else of a toolchain comes with it -- no `nm`, no `strip`, no `as`: a package
-that calls one of those by name needs `binutils` built first (`ncurses`
-installs unstripped where there is no `strip`).
+there), nor to fill in for a missing `c++` next to an existing `cc`.
+
+It is a seed, not a toolchain: there is no `nm`, no `strip` and no `as` in
+it. What only compiles and links builds -- `make`, `bash`, `zlib`, `xz`,
+`bzip2`, `ncurses` (unstripped where there is no `strip`), `pkgconf`, `lua`,
+`m4`, `libarchive`, `openssl`. What calls one of those tools by name does
+not: `curl`, whose libtool asks `nm` for the export list of the shared
+library, and with it whatever needs libcurl. `binutils` would supply them,
+but it installs `ar`, `ranlib` and `ld` under the names these wrappers
+have, and as it stands (gprofng) it does not build with the seed either.
 
 `MPKG_ZIG_CC_FLAGS` (default `-fno-sanitize=undefined`: without an
 optimization level `zig cc` traps on undefined behaviour, which no `cc` does
