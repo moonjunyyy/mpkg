@@ -1,5 +1,5 @@
 # packages/scriptcommon.sh — base class for upstream installer scripts
-# (rustup, nvm, uv, oh-my-zsh, starship).
+# (rustup, nvm, uv, elan, install-tl, oh-my-zsh, starship).
 #
 # These manage their own layout outside $MPKG_SOFT, so there is nothing to link
 # and no version to compare. A guard -- a command on PATH or a directory --

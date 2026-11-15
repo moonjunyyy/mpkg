@@ -12,15 +12,21 @@ return {
             -- lean.nvim brings its own filetype detection, so it loads on the
             -- file pattern; `ft = 'lean'` would wait for a filetype nothing sets yet.
             event = { 'BufReadPre *.lean', 'BufNewFile *.lean' },
-            ---@type lean.Config
-            opts = {
-                -- <LocalLeader> is '\' here, the same key as <Leader>: \i infoview,
-                -- \r restart file, \x / \c pins, \\ abbreviation lookup, ... None
-                -- of them is taken globally, and lsp.lua leaves alone the
-                -- buffer-local keys a filetype plugin set (\\ stays lean's; hover
-                -- in Lean files is K, lean.nvim's interactive one).
-                mappings = true,
-            },
+            -- lean.nvim has no setup() any more: it reads vim.g.lean_config
+            -- when it starts, so the settings go in before it loads, not in
+            -- opts (which lazy.nvim would hand to a setup() that is not there).
+            init = function()
+                ---@type lean.Config
+                vim.g.lean_config = {
+                    -- <LocalLeader> is '\' here, the same key as <Leader>: \i
+                    -- infoview, \r restart file, \x / \c pins, \\ abbreviation
+                    -- lookup, ... None of them is taken globally, and lsp.lua
+                    -- leaves alone the buffer-local keys a filetype plugin set
+                    -- (\\ stays lean's; hover in Lean files is K, lean.nvim's
+                    -- interactive one).
+                    mappings = true,
+                }
+            end,
         },
     },
 }

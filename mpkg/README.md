@@ -102,8 +102,9 @@ $ mpkg update
 ```
 
 The result is cached in `var/mpkg/updates`; `mpkg list` marks those packages.
-Packages run by their own installers (rustup, nvm, uv, starship, Oh My Zsh)
-are not checked, and neither are config and meta packages. For `mpkg` itself
+Packages run by their own installers (rustup, nvm, uv, elan, install-tl,
+starship, Oh My Zsh) are not checked, and neither are config and meta
+packages. For `mpkg` itself
 a "newer version" means the checkout has changed since it was installed.
 
 With `shell-config` installed, every interactive bash/zsh says so at start:
@@ -174,7 +175,8 @@ mpkg venv list [media]
 Packages are still built and installed through the base prefix, because
 configure scripts need their dependencies' headers and libraries there;
 `venv add` installs anything missing into the base first. Packages managed by
-their own installers (rust, nodejs, uv, rvm) have no tree and are skipped.
+their own installers (rust, nodejs, uv, rvm, lean, texlive) have no tree and
+are skipped.
 Libraries resolve through the base prefix's `lib/` at run time (rpath), so a
 pinned tree keeps using the base's current copy of a shared library with the
 same soname.
@@ -223,7 +225,7 @@ above an extension rather than a replacement, at any inheritance depth.
 | `gnomecommon` | GNOME projects, newest stable (even minor) from `cache.json` (gtk) | as `mesoncommon` |
 | `pwmtcommon` | pwmt.org projects, URLs derived from the name (girara, zathura) | as `mesoncommon` |
 | `cmakecommon` | source tarball built with CMake (poppler) | as `srccommon` |
-| `scriptcommon` | upstream installer scripts (rustup, nvm, uv) | guard, fetch, install |
+| `scriptcommon` | upstream installer scripts (rustup, nvm, uv, elan, install-tl) | guard, fetch, install |
 | `configcommon` | configuration from `config/`, installed into the home directory | discover, install |
 | `metacommon` | dependencies only (`workspace`, `toolchain`) | — |
 
@@ -382,6 +384,38 @@ sets `GOPATH` (`~/go`) unless it is set, and puts `$GOBIN`, or else
 `go install` builds is found by every new shell, and by mpkg's later builds.
 `go` is part of `workspace`.
 
+## Lean
+
+`mpkg install lean` runs elan's installer and then fetches the default
+toolchain (`MPKG_LEAN_TOOLCHAIN`, default `stable`), which the installer only
+records. elan lives in `~/.elan` (`ELAN_HOME`); its `bin/`, which `MPKG_ENV`
+puts on `PATH`, holds proxies named `lean` and `lake` that run the toolchain a
+project's `lean-toolchain` file pins, fetched on first use, and the default
+one elsewhere. That is what the Neovim configuration's `lean` module needs on
+`PATH`. A toolchain is about 3 GB (4.35.0), so `lean` is an optional part of
+`workspace`: `mpkg install --with-optional workspace`.
+
+## TeX Live
+
+`mpkg install texlive` downloads TeX Live's installer, `install-tl`, and runs
+it without interaction. Release YYYY goes to `$MPKG_PREFIX/texlive/YYYY`
+(`TEXLIVE_INSTALL_PREFIX` names another root) and belongs to the user, so
+`tlmgr install` and `tlmgr update --self --all` need no root.
+`MPKG_TEXLIVE_SCHEME` chooses what is installed: `full` by default, which is
+everything and what upstream recommends (about 10 GB installed and 5 GB to
+download for the 2026 release); `medium` is about 3 GB, `small` 1.2 GB,
+`basic` 0.3 GB. `MPKG_TEXLIVE_REPO` is the repository (default:
+`mirror.ctan.org`, which redirects to a mirror nearby).
+
+Nothing is linked into the prefix. When a shell starts, the package's fragment
+puts `texlive/YYYY/bin/<platform>` of the newest release that runs on this
+machine on `PATH`. After installing, mpkg builds a one-line document with
+`pdflatex` and fails the install if no PDF comes out: `install-tl` itself
+finishes even when building the formats failed. A release stops changing when
+the next one comes out; `mpkg install --force texlive` then installs the new
+year beside the old one, which can be deleted by hand. Like `lean`, `texlive`
+is an optional part of `workspace`.
+
 ## Environment
 
 `MPKG_PREFIX` (default `$HOME/.local`), `MPKG_WORK`, `MPKG_JOBS`,
@@ -391,7 +425,8 @@ by default git's Rust parts are built only when a working `cargo` exists,
 otherwise git is built with `NO_RUST`), `MPKG_UPDATE_INTERVAL` and
 `MPKG_NO_UPDATE_CHECK` (see "Updates and upgrade notices"), `MPKG_SYSINC`
 (the system header directories `mpkg::have_header` searches; default the SDK
-on macOS, `/usr/local/include:/usr/include` elsewhere).
+on macOS, `/usr/local/include:/usr/include` elsewhere), `MPKG_LEAN_TOOLCHAIN`
+(see "Lean"), `MPKG_TEXLIVE_SCHEME` and `MPKG_TEXLIVE_REPO` (see "TeX Live").
 
 Commands that change the prefix take a lock, `$MPKG_PREFIX/var/mpkg/lock`, so
 two mpkg runs cannot interleave. A lock left by a crashed run on the same host
