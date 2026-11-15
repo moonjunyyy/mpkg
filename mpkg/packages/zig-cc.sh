@@ -1,7 +1,7 @@
 # A C compiler for a machine that has none: zig cc, under the names a C
 # toolchain is called by.
 #
-#   soft/zig-cc-<digest>/bin/{cc,c++,gcc,g++,ar,ranlib,ld}  one-line sh wrappers
+#   soft/zig-cc-<digest>/bin/{cc,c++,gcc,g++,ar,ranlib,ld}  sh wrappers
 #
 # zig (packages/zig.sh) is a pre-built clang that carries libc headers of its
 # own, so it compiles and links where there is neither a compiler nor the C
@@ -53,6 +53,23 @@ MPKG_ZIG_CC_TOOLS=(
     'ranlib  ranlib'
     'ld      ${MPKG_ZIG_LD}'
 )
+# zig searches its own libc headers and the system's include directories
+# before the ones given with -isystem; a compiler searches them after. A
+# build that names the prefix's headers that way (curl's configure turns every
+# -I into -isystem for clang) would get the system's copy of a library where
+# there is one, and link the prefix's. The compiler drivers are given them as
+# -I, which is searched first: what the build meant.
+MPKG_ZIG_CC_DRIVERS="cc c++"
+MPKG_ZIG_CC_ARGS='n=$#
+while [ "$n" -gt 0 ]; do
+    case "$1" in
+        -isystem)   set -- "$@" -I ;;
+        -isystem?*) set -- "$@" "-I${1#-isystem}" ;;
+        *)          set -- "$@" "$1" ;;
+    esac
+    shift; n=$((n - 1))
+done
+'
 
 mpkg_run() {
     mpkg_discover || return 1
@@ -78,8 +95,11 @@ mpkg_discover() {
     rm -rf "${stage}" && mkdir -p "${stage}/bin" || return 1
     for row in "${MPKG_ZIG_CC_TOOLS[@]}"; do
         read -r cmd sub args <<< "$(mpkg::render "${row}")"
-        printf '#!/bin/sh\nexec "%s/bin/zig" %s %s"$@"\n' \
-            "${MPKG_PREFIX}" "${sub}" "${args:+${args} }" > "${stage}/bin/${cmd}" || return 1
+        {
+            printf '#!/bin/sh\n'
+            [[ " ${MPKG_ZIG_CC_DRIVERS} " != *" ${sub} "* ]] || printf '%s' "${MPKG_ZIG_CC_ARGS}"
+            printf 'exec "%s/bin/zig" %s %s"$@"\n' "${MPKG_PREFIX}" "${sub}" "${args:+${args} }"
+        } > "${stage}/bin/${cmd}" || return 1
         chmod +x "${stage}/bin/${cmd}" || return 1
     done
     MPKG_VERSION="$(mpkg::path_digest "${stage}")"
@@ -95,7 +115,8 @@ mpkg_install() {
 }
 
 # A C program linked against a library made with ar and ranlib, and a C++
-# program: each has to build and to run. And ld has to answer.
+# program: each has to build and to run. ld has to answer. And -isystem has
+# to mean what it means to a compiler.
 mpkg_verify() {
     local bin="${MPKG_SOFT}/${MPKG_DEST_NAME}/bin" t="${MPKG_WORK}/zig-cc-check" rc=0
     rm -rf "${t}" && mkdir -p "${t}" || return 1
@@ -107,7 +128,11 @@ mpkg_verify() {
         "${bin}/cc" -c lib.c && "${bin}/ar" rc libtwice.a lib.o && "${bin}/ranlib" libtwice.a \
             && "${bin}/cc" -o c main.c -L. -ltwice && [[ "$(./c)" == 42 ]] \
             && "${bin}/c++" -o cxx main.cc && [[ "$(./cxx)" == 42 ]] \
-            && "${bin}/ld" --version
+            && "${bin}/ld" --version || exit 1
+        # A header named with -isystem is found in front of the system's own.
+        mkdir sys && printf '#define MPKG_ZIG_CC_CHECK 1\n' > sys/stdlib.h \
+            && printf '#include <stdlib.h>\n#ifndef MPKG_ZIG_CC_CHECK\n#error the system header came first\n#endif\n' > order.c \
+            && "${bin}/cc" -isystem sys -c order.c -o order.o
     ) >>"${MPKG_LOG}" 2>&1 || rc=1
     rm -rf "${t}"
     (( rc == 0 )) && return 0

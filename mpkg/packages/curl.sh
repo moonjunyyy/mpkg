@@ -5,7 +5,9 @@ MPKG_DESC="Command line HTTP client and libcurl"
 MPKG_HOMEPAGE="https://curl.se/"
 MPKG_PROBE_CMD="curl"
 MPKG_DEPENDS=(openssl)
-MPKG_REQUIRES_CMD=(cc make)
+# nm: libtool asks it for the export list of libcurl.so, and builds none
+# without. Every system compiler comes with one; the seed compiler does not.
+MPKG_REQUIRES_CMD=(cc make nm)
 # Optional for curl (compressed transfers), but built first, so it links the
 # same zlib git and ruby will.
 mpkg::have_header zlib.h || MPKG_DEPENDS+=(zlib)

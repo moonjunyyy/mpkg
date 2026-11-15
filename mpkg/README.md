@@ -486,13 +486,20 @@ usual. It is not selected on macOS (the Command Line Tools are the compiler
 there), nor to fill in for a missing `c++` next to an existing `cc`.
 
 It is a seed, not a toolchain: there is no `nm`, no `strip` and no `as` in
-it. What only compiles and links builds -- `make`, `bash`, `zlib`, `xz`,
-`bzip2`, `ncurses` (unstripped where there is no `strip`), `pkgconf`, `lua`,
-`m4`, `libarchive`, `openssl`. What calls one of those tools by name does
-not: `curl`, whose libtool asks `nm` for the export list of the shared
-library, and with it whatever needs libcurl. `binutils` would supply them,
-but it installs `ar`, `ranlib` and `ld` under the names these wrappers
-have, and as it stands (gprofng) it does not build with the seed either.
+it. What only compiles and links builds with it alone -- `make`, `bash`,
+`zlib`, `xz`, `bzip2`, `ncurses` (unstripped where there is no `strip`),
+`pkgconf`, `lua`, `m4`, `libarchive`, `openssl`. A package that calls one of
+the missing tools requires it (`curl` requires `nm`: its libtool asks it for
+the export list of `libcurl.so`), and `binutils`, built by the seed,
+provides them. binutils has an `ar`, a `ranlib` and an `ld` of its own:
+`zig-cc` claims its stand-ins with `yield` (see "Layout"), so they give way
+to binutils' and come back if binutils is removed. gprofng is left out of a
+binutils built this way, since `zig cc` does not pass its `-Wl,-lrt` on to
+the linker.
+
+One thing `zig cc` does differently from a compiler is undone in the
+wrappers: it searches its own and the system's include directories before
+those given with `-isystem`, so `cc` and `c++` hand them over as `-I`.
 
 `MPKG_ZIG_CC_FLAGS` (default `-fno-sanitize=undefined`: without an
 optimization level `zig cc` traps on undefined behaviour, which no `cc` does
