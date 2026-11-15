@@ -32,10 +32,16 @@ MPKG_CONFIGURE_FLAGS=(
     --disable-acl --disable-xattr
 )
 
-# Tools and installers ask for unzip by that name.
+# Tools and installers ask for unzip by that name. The programs are all this
+# package is for, so its library and headers do not stay in the tree, nor get
+# into the prefix: include/archive.h there stands in front of the archive.h of
+# git's own sources (git's Makefile has its -I. after CFLAGS), and git does
+# not build.
 mpkg_install() {
     mpkg_super install || return 1
-    ln -sf bsdunzip "${MPKG_SOFT}/${MPKG_DEST_NAME}/bin/unzip"
+    local dest="${MPKG_SOFT}/${MPKG_DEST_NAME}"
+    ln -sf bsdunzip "${dest}/bin/unzip" || return 1
+    rm -rf "${dest}/include" "${dest}/lib"
 }
 
 mpkg_verify() {
