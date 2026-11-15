@@ -119,6 +119,62 @@ mpkg::probe_version() {
 get_installed_version() { mpkg::probe_version "$@"; }
 
 # ---------------------------------------------------------------------------
+# Archives
+# ---------------------------------------------------------------------------
+
+# What unpacks a download, beyond the tar and gzip every install needs
+# (mpkg::base_check), by the archive's suffix. A package says nothing: the
+# class loader reads it off what the package downloads (mpkg::archive_requires)
+# and the command joins MPKG_REQUIRES_CMD, so its provider is built where the
+# machine has none.
+#
+# Archives a command of their own unpacks: "<suffix> <command>".
+MPKG_ARCHIVE_UNPACKERS=(
+    ".zip unzip"
+)
+# Compressed tarballs: "<suffix> <command> <library>". GNU tar runs <command>;
+# bsdtar (macOS, the BSDs) needs nothing when it was built with <library>.
+MPKG_ARCHIVE_FILTERS=(
+    ".tar.xz xz liblzma"     ".txz xz liblzma"
+    ".tar.bz2 bzip2 bz2lib"  ".tbz2 bzip2 bz2lib"  ".tbz bzip2 bz2lib"
+    ".tar.zst zstd libzstd"
+)
+
+# Has tar the decompressor <library> built in? bsdtar lists what it was built
+# with in its version line; GNU tar has none.
+mpkg::tar_has() {
+    [[ -n "${_MPKG_TAR_ID+set}" ]] || _MPKG_TAR_ID="$(tar --version 2>/dev/null | head -n1)"
+    [[ "${_MPKG_TAR_ID}" == *bsdtar* && "${_MPKG_TAR_ID}" == *"$1"* ]]
+}
+
+# archive_tool <file name, URL or template> — in MPKG_ARCHIVE_TOOL, the command
+# this machine needs on PATH to unpack it; empty when tar and gzip are enough.
+mpkg::archive_tool() {
+    local name="$1" e rest
+    MPKG_ARCHIVE_TOOL=""
+    for e in "${MPKG_ARCHIVE_UNPACKERS[@]}"; do
+        [[ "${name}" == *"${e%% *}" ]] && { MPKG_ARCHIVE_TOOL="${e#* }"; return 0; }
+    done
+    for e in "${MPKG_ARCHIVE_FILTERS[@]}"; do
+        [[ "${name}" == *"${e%% *}" ]] || continue
+        rest="${e#* }"
+        mpkg::tar_has "${rest#* }" || MPKG_ARCHIVE_TOOL="${rest%% *}"
+        return 0
+    done
+    return 0
+}
+
+# Every command of the two tables that this machine's tar leaves to a
+# program, one per line.
+mpkg::archive_commands() {
+    local e
+    for e in "${MPKG_ARCHIVE_UNPACKERS[@]}" "${MPKG_ARCHIVE_FILTERS[@]}"; do
+        mpkg::archive_tool "x${e%% *}"
+        [[ -n "${MPKG_ARCHIVE_TOOL}" ]] && printf '%s\n' "${MPKG_ARCHIVE_TOOL}"
+    done | sort -u
+}
+
+# ---------------------------------------------------------------------------
 # Templates
 # ---------------------------------------------------------------------------
 

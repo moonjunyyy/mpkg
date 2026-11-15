@@ -29,7 +29,9 @@ SDK nothing else can stand in for. Every install checks the first few;
 `mpkg doctor` checks them all and says where each one comes from on this OS.
 What a C compiler and a shell alone can produce is a package, built only
 where the system lacks it: `make` (bootstrapped through GNU make's `build.sh`
-when there is no make at all), `m4`, `perl`, `pkgconf`.
+when there is no make at all), `m4`, `perl`, `pkgconf`; and what unpacks the
+archives `tar` and `gzip` do not, where a package downloads one: `xz`,
+`bzip2`, `unzip` (from `libarchive`).
 
 ## Layout
 
@@ -241,6 +243,12 @@ the compiler would not find `zlib.h` by itself (the SDK on macOS,
 `/usr/include` elsewhere). Libraries built for that reason are static and
 position-independent (zlib, libyaml, ncurses), so they never shadow the
 system's copies on `LD_LIBRARY_PATH`.
+
+What unpacks a package's download follows from its suffix, so a package
+declares nothing: a `.zip` asset requires `unzip`; a `.tar.xz` or `.tar.bz2`
+tarball requires `xz` or `bzip2` where `tar` is GNU tar, which runs them, and
+nothing where it is bsdtar (macOS), which has them built in. The table is
+`MPKG_ARCHIVE_UNPACKERS` and `MPKG_ARCHIVE_FILTERS` in `lib/util.sh`.
 
 ### Hooks
 
@@ -463,5 +471,7 @@ of `PATH` rather than only adding it, so macOS's `path_helper` cannot push it
 behind `/usr/bin`. `mpkg env` prints the block.
 
 mpkg needs bash 4 or newer. On macOS, where `/bin/bash` is 3.2, it re-runs
-itself under Homebrew's or MacPorts' bash when one is installed. State lives in
+itself under the prefix's own bash (`mpkg install bash`), else Homebrew's or
+MacPorts', when one is installed; the very first run there still needs a newer
+bash from somewhere. State lives in
 `$MPKG_PREFIX/var/mpkg/{db,log,work,shell,config}`.

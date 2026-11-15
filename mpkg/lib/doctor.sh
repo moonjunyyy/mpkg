@@ -105,12 +105,16 @@ mpkg::doc_tools() {
     # Only some packages need these.
     mpkg::have_cmd c++ \
         || mpkg::doc_warn "c++ is missing (gtk, poppler and the cmake packages need it): $(mpkg::system_hint c++)"
-    # macOS tar reads .tar.xz itself; GNU tar runs xz.
-    [[ "${_OS}" == macos ]] || mpkg::have_cmd xz \
-        || mpkg::doc_warn "xz is missing: .tar.xz sources (gtk, poppler, ffmpeg) cannot be unpacked; $(mpkg::system_hint xz)"
-    mpkg::have_cmd unzip \
-        || mpkg::doc_warn "unzip is missing (ninja, tree-sitter, mason): $(mpkg::system_hint unzip)"
     # Built where missing.
+    # What unpacks the archives tar and gzip do not (lib/util.sh, "Archives"):
+    # the packages that download one require the command, so its provider is
+    # built with them.
+    for t in $(mpkg::archive_commands); do
+        mpkg::have_cmd "${t}" && continue
+        mpkg::provider_of "${t}"
+        [[ -n "${MPKG_PROVIDER}" ]] \
+            && mpkg::doc_warn "no ${t}: 'mpkg install ${MPKG_PROVIDER}' builds one; the packages that need it bring it in"
+    done
     if "${MPKG_MAKE}" --version 2>/dev/null | grep -q 'GNU Make'; then mpkg::ok "GNU make (${MPKG_MAKE})"
     else mpkg::doc_warn "no GNU make: 'mpkg install make' builds one from cc alone"; fi
 }

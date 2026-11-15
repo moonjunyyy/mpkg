@@ -191,4 +191,18 @@ mpkg::class_load() {
     . "${file}" || { mpkg::err "failed to load package script ${file}"; return 1; }
     mpkg::class_seal
     mpkg::optional describe
+    mpkg::archive_requires
+}
+
+# What the loaded class downloads says which commands unpack it (lib/util.sh,
+# "Archives"). They join MPKG_REQUIRES_CMD, so the resolver brings in their
+# providers (xz, bzip2, libarchive's unzip) on a machine without them.
+mpkg::archive_requires() {
+    local f
+    for f in "${MPKG_TARBALL}" "${MPKG_TARBALL_URL}" "${MPKG_ASSET}" "${MPKG_ASSET_URL}"; do
+        mpkg::archive_tool "${f}"
+        [[ -n "${MPKG_ARCHIVE_TOOL}" && " ${MPKG_REQUIRES_CMD[*]} " != *" ${MPKG_ARCHIVE_TOOL} "* ]] \
+            && MPKG_REQUIRES_CMD+=("${MPKG_ARCHIVE_TOOL}")
+    done
+    return 0
 }
