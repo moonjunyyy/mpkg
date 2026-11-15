@@ -254,6 +254,24 @@ mpkg::sha256() {
     printf '%s\n' "${out%% *}"
 }
 
+# sha256_verify <file> <expected> — hold a download to its published SHA-256.
+# Status 1 when they differ; a warning only on a machine that cannot compute
+# one.
+mpkg::sha256_verify() {
+    local sum
+    sum="$(mpkg::sha256 < "$1")"
+    if [[ -z "${sum}" ]]; then
+        mpkg::warn "${MPKG_NAME}: no sha256sum or shasum; $1 is not verified"
+    elif [[ "${sum}" != "$2" ]]; then
+        mpkg::err "${MPKG_NAME}: $1 does not match its published SHA-256"
+        mpkg::err "  expected $2"
+        mpkg::err "  got      ${sum}"
+        return 1
+    else
+        mpkg::step "checksum verified"
+    fi
+}
+
 # path_digest <file-or-dir> — a short content hash, names included, so it
 # changes whenever a file is added, removed, renamed or edited; junk
 # (mpkg::is_junk) does not count. MPKG_DIGEST_SKIP lists paths, relative to a

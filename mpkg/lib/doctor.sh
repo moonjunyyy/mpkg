@@ -95,10 +95,17 @@ mpkg::doc_manifest() {
 mpkg::doc_tools() {
     mpkg::head "system tools"
     local t
-    # What mpkg does not build: missing ones are problems.
+    # What mpkg does not build. A missing one is a problem -- unless a package
+    # stands in for it (zig-cc for cc, off macOS): then the packages that
+    # require it bring that in.
     for t in cc tar gzip; do
-        if mpkg::have_cmd "${t}"; then mpkg::ok "${t}"
-        else mpkg::doc_problem "${t} is missing: $(mpkg::system_hint "${t}")"; fi
+        if mpkg::have_cmd "${t}"; then mpkg::ok "${t}"; continue; fi
+        mpkg::provider_of "${t}"
+        if [[ -n "${MPKG_PROVIDER}" ]]; then
+            mpkg::doc_warn "no ${t}: 'mpkg install ${MPKG_PROVIDER}' stands in for it; the packages that need it bring it in"
+        else
+            mpkg::doc_problem "${t} is missing: $(mpkg::system_hint "${t}")"
+        fi
     done
     if mpkg::have_cmd curl || mpkg::have_cmd wget; then mpkg::ok "downloader ($(command -v curl || command -v wget))"
     else mpkg::doc_problem "neither curl nor wget: $(mpkg::system_hint curl)"; fi

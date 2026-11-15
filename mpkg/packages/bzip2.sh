@@ -16,9 +16,11 @@ MPKG_INTREE=1
 # variable rendered once the version is known. Its library is static (the
 # shared one is a second Makefile, not used here) and, like zlib's, built
 # position-independent. CFLAGS replaces the Makefile's own, so the large-file
-# define it carries is repeated.
+# define it carries is repeated. The Makefile names gcc; what this package
+# requires, and every machine with a compiler has, is cc.
 MPKG_CONFIGURE=""
 MPKG_MAKE_VARS=(
+    CC=cc
     'CFLAGS=${_CFLAGS} -O2 -fPIC -D_FILE_OFFSET_BITS=64'
     'LDFLAGS=${_LDFLAGS}'
     'PREFIX=${MPKG_SOFT}/${tag}'

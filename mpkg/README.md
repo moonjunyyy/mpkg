@@ -27,6 +27,11 @@ mpkg manages userspace on a system it never touches. The OS, its C library,
 macOS the Command Line Tools (`xcode-select --install`), whose clang, ld and
 SDK nothing else can stand in for. Every install checks the first few;
 `mpkg doctor` checks them all and says where each one comes from on this OS.
+Elsewhere a machine without a compiler is given a seed: `zig-cc`, the
+pre-built Zig toolchain's `zig cc` under the names a C toolchain is called
+by. It carries libc headers of its own, so it needs neither a compiler
+nor the C library's development files, and the resolver brings it in exactly
+where a package requires `cc` and there is none (see "Seed compiler").
 What a C compiler and a shell alone can produce is a package, built only
 where the system lacks it: `make` (bootstrapped through GNU make's `build.sh`
 when there is no make at all), `m4`, `perl`, `pkgconf`; and what unpacks the
@@ -395,6 +400,34 @@ sets `GOPATH` (`~/go`) unless it is set, and puts `$GOBIN`, or else
 `$GOPATH/bin`, on `PATH`; that directory is created at install, so what
 `go install` builds is found by every new shell, and by mpkg's later builds.
 `go` is part of `workspace`.
+
+## Seed compiler
+
+`zig` installs the newest Zig release for this platform (Linux, macOS and the
+BSDs; the archive is checked against the SHA-256 in ziglang.org's download
+index), and `zig-cc` puts one-line wrappers on `PATH`: `cc` and `c++`
+(`zig cc`, `zig c++`; `gcc` and `g++` are the same, as on macOS), `ar`,
+`ranlib` and `ld`. What they build runs on the system's C library and finds
+the system's and the prefix's libraries like any compiler's output; C++ uses
+zig's own libc++.
+
+`zig-cc` provides `cc`, so on a machine without one `mpkg install git` plans
+`jq zig zig-cc make ...` by itself, and from `make` on everything is built as
+usual. It is not selected on macOS (the Command Line Tools are the compiler
+there), nor to fill in for a missing `c++` next to an existing `cc`. Nothing
+else of a toolchain comes with it -- no `nm`, no `strip`, no `as`: a package
+that calls one of those by name needs `binutils` built first (`ncurses`
+installs unstripped where there is no `strip`).
+
+`MPKG_ZIG_CC_FLAGS` (default `-fno-sanitize=undefined`: without an
+optimization level `zig cc` traps on undefined behaviour, which no `cc` does
+unasked) is what every compile is given. `MPKG_ZIG_MIRROR` names a
+[community mirror](https://ziglang.org/download/community-mirrors/) to
+download the archive from; the index and the checksum still come from
+ziglang.org. The archive is `.tar.xz`: a machine that has neither a compiler
+nor `xz` (and whose `tar` does not read xz itself) cannot start, and mpkg
+reports the cycle `zig-cc -> zig -> xz -> zig-cc`; `xz` has to come from the
+system there.
 
 ## Lean
 

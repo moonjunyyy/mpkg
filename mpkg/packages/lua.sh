@@ -31,7 +31,9 @@ mpkg_describe() {
     esac
     # MYCFLAGS/MYLDFLAGS, not CFLAGS/LDFLAGS: overriding CFLAGS from the
     # command line would drop Lua's own SYSCFLAGS (-DLUA_USE_LINUX, ...).
-    MPKG_MAKE_VARS=('MYCFLAGS=${_CFLAGS} -fPIC' 'MYLDFLAGS=${_LDFLAGS}'
+    # CC: the Makefile names gcc ("gcc -std=gnu99"); what this package requires,
+    # and every machine with a compiler has, is cc.
+    MPKG_MAKE_VARS=('CC=cc -std=gnu99' 'MYCFLAGS=${_CFLAGS} -fPIC' 'MYLDFLAGS=${_LDFLAGS}'
                     'INSTALL_TOP=${MPKG_SOFT}/${tag}')
 }
 

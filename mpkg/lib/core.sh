@@ -46,9 +46,10 @@ mpkg::detect_make() {
 #
 # mpkg manages userspace on top of a system it does not touch: the OS, its C
 # library, a shell, tar/gzip, a downloader and the C compiler -- on macOS the
-# Command Line Tools (clang, ld, the SDK). Those are never packages here. What
+# Command Line Tools (clang, ld, the SDK). Those are never built here. What
 # cc and sh alone can produce (make, m4, perl, pkgconf, ...) is a package that
-# is built where the system lacks it (MPKG_PROVIDES_CMD).
+# is built where the system lacks it (MPKG_PROVIDES_CMD); and where it is cc
+# that is lacking, off macOS, a pre-built one is the seed (packages/zig-cc.sh).
 
 # Is <cmd> really usable? On macOS /usr/bin/cc, make, git and friends exist
 # even without the Command Line Tools: shims that only offer to install them.
