@@ -243,7 +243,7 @@ cmd_info() {
             fi
             if [[ "${MPKG_VIEW_CLAIM}" != none ]]; then
                 unheld="$(mpkg::link_unheld "${p}" | tr '\n' ' ')"
-                [[ -n "${unheld// /}" ]] && printf '%-12s %s\n' "not held:" "${unheld% }(${dest}-<command> each)"
+                [[ -n "${unheld// /}" ]] && printf '%-12s %s\n' "not held:" "${unheld% } (${dest}-<command> each)"
             fi
         else
             printf '%-12s %s\n' "tree:"  "managed by the upstream installer"
