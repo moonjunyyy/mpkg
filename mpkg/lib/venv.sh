@@ -147,8 +147,7 @@ mpkg::venv_link_pkg() {
     local old; old="$(mpkg::venv_get "${env}" "${pkg}" dest 2>/dev/null)"
 
     [[ -d "${MPKG_SOFT}/${tree}" ]] || { mpkg::err "${pkg}: ${MPKG_SOFT}/${tree} is missing"; return 1; }
-    [[ -n "${old}" ]] && mpkg::unlink_manifest "${dir}" "${rec}.files"
-    mpkg::link_tree "${MPKG_SOFT}/${tree}" "${dir}" "${rec}.files" || return 1
+    mpkg::link_tree "${MPKG_SOFT}/${tree}" "${dir}" "${rec}.files" "${old:+${MPKG_SOFT}/${old}}" || return 1
     printf 'name=%s\nversion=%s\ndest=%s\ndate=%s\n' "${pkg}" "${version}" "${tree}" \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${rec}"
     [[ -n "${old}" && "${old}" != "${tree}" ]] && mpkg::store_release "${old}"

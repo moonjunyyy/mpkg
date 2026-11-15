@@ -305,7 +305,6 @@ mpkg::doc_repair() {
     for p in "${MPKG_DOC_RELINK[@]}"; do
         dest="$(mpkg::db_dest "${p}")"
         mpkg::step "relinking ${p}"
-        mpkg::unlink "${p}" >/dev/null
         mpkg::link "${p}" "${dest}" >/dev/null && mpkg::ok "relinked ${p}" \
             || mpkg::err "${p}: relink incomplete"
     done

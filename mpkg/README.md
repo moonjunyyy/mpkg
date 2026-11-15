@@ -75,6 +75,15 @@ Each package installs into its own tree, `$MPKG_PREFIX/soft/<name>-<version>`,
 and is then symlinked into `$MPKG_PREFIX`. Versions never collide, and removing
 a package is exact: the link manifest says which paths it owns.
 
+Linking is checked before anything is changed: if a file stands where a link
+has to go, or something other than a directory where a directory has to be,
+the package is not linked at all and the links it had stay (`--force` moves
+what is in the way to `*.mpkg-orig`). The prefix's directories are the user's,
+and so is a link to a directory outside the store (`lib64 -> lib`): both are
+used as they are. A link into the store is a package's and is never written
+through; one whose tree is gone -- what a removed package left -- is deleted
+on the way, as `mpkg prune` would.
+
 ## Commands
 
 | command | what it does |

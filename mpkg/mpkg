@@ -296,7 +296,6 @@ cmd_relink() {
         dest="$(mpkg::db_dest "${p}")"
         [[ -n "${dest}" && -d "${MPKG_SOFT}/${dest}" ]] || continue
         mpkg::head "relinking ${p}"
-        mpkg::unlink "${p}"
         mpkg::link "${p}" "${dest}" || mpkg::warn "${p}: relink incomplete"
     done < <(mpkg::db_list)
 }
