@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Bootstrap entry point. Everything below is mpkg; this script only exists so
 # that a fresh machine can run one command:
 #
@@ -9,13 +9,14 @@
 #   ./install.sh --help          # the full CLI
 #
 # Anything more specific is a job for ./mpkg/mpkg directly.
+#
+# POSIX sh, like mpkg/stage0, which it hands over to: a fresh machine need not
+# have a bash mpkg can run on -- stage 0 finds one or builds it.
 
-set -o pipefail
-
-here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+here=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
 mpkg="${here}/mpkg/mpkg"
 
-[[ -x "${mpkg}" ]] || { echo "install.sh: ${mpkg} is missing or not executable" >&2; exit 1; }
+[ -f "${mpkg}" ] || { echo "install.sh: ${mpkg} is missing" >&2; exit 1; }
 
 # Keep in step with the dispatch table at the bottom of mpkg/mpkg.
 MPKG_COMMANDS="install i remove rm uninstall upgrade up update outdated list ls available search avail
@@ -27,7 +28,7 @@ log env doctor check help version"
 first=""
 skip=0
 for word in "$@"; do
-    (( skip )) && { skip=0; continue; }
+    if [ "${skip}" -eq 1 ]; then skip=0; continue; fi
     case "${word}" in
         --prefix|-j|--jobs) skip=1 ;;
         -*) ;;
@@ -35,10 +36,10 @@ for word in "$@"; do
     esac
 done
 
-if [[ -z "${first}" ]]; then
+if [ -z "${first}" ]; then
     set -- "$@" install workspace
 elif ! printf '%s\n' ${MPKG_COMMANDS} | grep -qx -- "${first}"; then
     set -- install "$@"
 fi
 
-exec "${mpkg}" "$@"
+exec sh "${here}/mpkg/stage0" "${mpkg}" "$@"

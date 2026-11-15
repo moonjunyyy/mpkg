@@ -161,7 +161,8 @@ mpkg::fields_reset() {
     MPKG_GUARD_DIR=""
     MPKG_SCRIPT_URL=""
     MPKG_SCRIPT_FILE="install_${MPKG_NAME//-/_}.sh"
-    MPKG_SCRIPT_RUNNER=(bash)
+    # The bash mpkg itself runs on: `bash` need not be on PATH (mpkg/stage0).
+    MPKG_SCRIPT_RUNNER=("${BASH}")
     MPKG_SCRIPT_ARGS=()
     MPKG_SCRIPT_ENV=()
 }

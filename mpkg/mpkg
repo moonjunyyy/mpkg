@@ -11,20 +11,6 @@
 
 set -o pipefail
 
-# mpkg needs bash 4+ (associative arrays, mapfile). macOS still ships 3.2 as
-# /bin/bash, so fall over to a newer one (Homebrew, MacPorts, our own prefix)
-# before anything fails in a confusing way.
-if (( BASH_VERSINFO[0] < 4 )); then
-    for _b in "${MPKG_PREFIX:-$HOME/.local}/bin/bash" /opt/homebrew/bin/bash \
-              /usr/local/bin/bash /opt/local/bin/bash; do
-        [[ -x "${_b}" ]] && "${_b}" -c '(( BASH_VERSINFO[0] >= 4 ))' 2>/dev/null \
-            && exec "${_b}" "$0" "$@"
-    done
-    echo "mpkg: bash 4 or newer is required (this is ${BASH_VERSION})." >&2
-    echo "mpkg: on macOS: install one (e.g. 'brew install bash') and re-run." >&2
-    exit 1
-fi
-
 # Follow symlinks to the real script: mpkg may be run through a link on PATH.
 # MPKG_ROOT is the directory holding mpkg/ and the configuration it installs
 # (config/): the repository checkout, or libexec/mpkg of an installed copy.
@@ -40,6 +26,22 @@ MPKG_HOME="${MPKG_ROOT}/mpkg"
 MPKG_LIB="${MPKG_HOME}/lib"
 MPKG_PACKAGES="${MPKG_HOME}/packages"
 export MPKG_ROOT MPKG_HOME MPKG_PACKAGES
+
+# What stage 0 and the engine both read (POSIX sh): the bash floor among it.
+# shellcheck source=/dev/null
+. "${MPKG_LIB}/seed.sh" || { echo "mpkg: cannot load lib/seed.sh" >&2; exit 1; }
+
+# The engine needs bash MPKG_BASH_MIN or newer (associative arrays, mapfile),
+# and macOS still ships 3.2 as /bin/bash. Stage 0 finds a newer one -- the
+# prefix's own, one on PATH, Homebrew's, MacPorts' -- or builds it, and comes
+# back here on it. Everything above this line runs on the old bash as well and
+# has to stay within what 3.2 knows.
+if (( BASH_VERSINFO[0] < MPKG_BASH_MIN )); then
+    exec sh "${MPKG_HOME}/stage0" "${MPKG_HOME}/mpkg" "$@"
+fi
+# On the throwaway bash of stage 0 only if this bash is the one it names: the
+# variable is inherited by everything such a run starts.
+[[ "${MPKG_STAGE0:-}" == "${BASH}" ]] || unset MPKG_STAGE0
 
 MPKG_VERSION_STR="0.2.0"
 
@@ -382,7 +384,7 @@ cmd_venv() {
         run|exec)
             mpkg::venv_need "${env}" || exit 1
             (( ${#rest[@]} )) || { mpkg::err "venv run: name a command"; exit 2; }
-            MPKG_VENV_NO_PROMPT=1 exec bash -c '. "$0" && exec "$@"' \
+            MPKG_VENV_NO_PROMPT=1 exec "${BASH}" -c '. "$0" && exec "$@"' \
                 "$(mpkg::venv_dir "${env}")/activate" "${rest[@]}" ;;
         *) mpkg::err "unknown venv command '${sub}'"; exit 2 ;;
     esac

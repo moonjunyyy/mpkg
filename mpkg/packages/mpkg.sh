@@ -1,8 +1,8 @@
 # mpkg itself, installed into the prefix like any other executable:
 #
-#   soft/mpkg-<version>/libexec/mpkg/mpkg/{mpkg,lib/,packages/,shell/}
+#   soft/mpkg-<version>/libexec/mpkg/mpkg/{mpkg,stage0,lib/,packages/,shell/}
 #   soft/mpkg-<version>/libexec/mpkg/config/    what configuration packages install
-#   soft/mpkg-<version>/bin/mpkg                wrapper, linked to $PREFIX/bin
+#   soft/mpkg-<version>/bin/mpkg                wrapper (POSIX sh), linked to $PREFIX/bin
 #   soft/mpkg-<version>/share/mpkg/*.sh         links to shell/, linked to $PREFIX/share/mpkg
 #
 # The version is mpkg's own plus a hash of everything copied, so installing
@@ -18,9 +18,12 @@ MPKG_HOMEPAGE="https://github.com/moonjunyyy/m00nny_workspace_init"
 MPKG_KIND="binary"
 MPKG_PROBE_CMD="mpkg"
 MPKG_DESTDIR='mpkg-${version}'
+# mpkg runs on bash. Where stage 0 had to build a throwaway one to get this
+# far (mpkg/stage0), the bash package is the one that stays.
+[[ -n "${MPKG_STAGE0:-}" ]] && MPKG_DEPENDS+=(bash)
 
 # What is copied, relative to the source root.
-MPKG_SELF_FILES=(mpkg/mpkg mpkg/README.md mpkg/lib mpkg/packages mpkg/shell config)
+MPKG_SELF_FILES=(mpkg/mpkg mpkg/stage0 mpkg/README.md mpkg/lib mpkg/packages mpkg/shell config)
 # The shell files every startup file loads (packages/shell-config.sh).
 MPKG_SELF_SHELL=(env.sh interactive.sh)
 
@@ -77,9 +80,10 @@ mpkg_install() {
 
     # A wrapper rather than a symlink: $PREFIX/bin/mpkg is itself a link into
     # this tree, and the script finds lib/ and packages/ next to its real path.
+    # POSIX sh, through stage 0: `mpkg` works whatever bash the machine has.
     cat > "${tree}/bin/mpkg" <<WRAPPER
-#!/usr/bin/env bash
-exec "${payload}/mpkg/mpkg" "\$@"
+#!/bin/sh
+exec sh "${payload}/mpkg/stage0" "${payload}/mpkg/mpkg" "\$@"
 WRAPPER
     chmod +x "${tree}/bin/mpkg" "${payload}/mpkg/mpkg" || return 1
     mpkg::step "installed ${tree}"

@@ -31,7 +31,9 @@ What a C compiler and a shell alone can produce is a package, built only
 where the system lacks it: `make` (bootstrapped through GNU make's `build.sh`
 when there is no make at all), `m4`, `perl`, `pkgconf`; and what unpacks the
 archives `tar` and `gzip` do not, where a package downloads one: `xz`,
-`bzip2`, `unzip` (from `libarchive`).
+`bzip2`, `unzip` (from `libarchive`). The bash mpkg itself runs on is one of
+these too: a machine with an old bash or none starts in `mpkg/stage0`, which
+is POSIX sh (see "Shell setup").
 
 ## Layout
 
@@ -40,11 +42,13 @@ config/               configuration, as data, that the *-config packages install
   nvim/               ~/.config/nvim
   vim/vimrc           ~/.vimrc
 mpkg/
-  mpkg                CLI entry point
+  mpkg                CLI entry point (bash)
+  stage0              finds a bash for it, or builds one (POSIX sh)
   shell/
     env.sh            what every shell, and every build, loads (POSIX sh)
     interactive.sh    what interactive bash/zsh load after it
   lib/
+    seed.sh           what stage 0 and the engine both read (POSIX sh)
     core.sh           platform detection, prefix layout, logging, build flags
     util.sh           downloads, release discovery, version compare, templates
     class.sh          the inheritance mechanism (mpkg_inherit / mpkg_super)
@@ -427,7 +431,8 @@ is an optional part of `workspace`.
 ## Environment
 
 `MPKG_PREFIX` (default `$HOME/.local`), `MPKG_WORK`, `MPKG_JOBS`,
-`MPKG_GNU_MIRROR`, `SSL_CERT_FILE`, `MPKG_OS`, `MPKG_ARCH`, `MPKG_MAKE`
+`MPKG_GNU_MIRROR`, `MPKG_BASH` (the bash to run on, instead of the one stage 0
+finds), `SSL_CERT_FILE`, `MPKG_OS`, `MPKG_ARCH`, `MPKG_MAKE`
 (GNU make; `gmake` is picked up on the BSDs), `MPKG_GIT_RUST` (`yes`/`no`;
 by default git's Rust parts are built only when a working `cargo` exists,
 otherwise git is built with `NO_RUST`), `MPKG_UPDATE_INTERVAL` and
@@ -470,8 +475,16 @@ part of `workspace` where zsh exists. `env.sh` moves the prefix to the front
 of `PATH` rather than only adding it, so macOS's `path_helper` cannot push it
 behind `/usr/bin`. `mpkg env` prints the block.
 
-mpkg needs bash 4 or newer. On macOS, where `/bin/bash` is 3.2, it re-runs
-itself under the prefix's own bash (`mpkg install bash`), else Homebrew's or
-MacPorts', when one is installed; the very first run there still needs a newer
-bash from somewhere. State lives in
-`$MPKG_PREFIX/var/mpkg/{db,log,work,shell,config}`.
+mpkg needs bash 4 or newer, and does not need the machine to have one.
+`install.sh` and the installed `bin/mpkg` are POSIX sh and start in
+`mpkg/stage0`, which looks for a fit bash in `MPKG_BASH`, the prefix, `PATH`,
+then Homebrew's and MacPorts' directories; `mpkg/mpkg` started on an older
+bash goes the same way. Where there is none -- macOS ships 3.2, the BSDs and
+small containers none at all -- stage 0 builds a throwaway bash in
+`var/mpkg/stage0` with the C compiler, a downloader, `tar` and `gzip` (and a
+GNU make first, where there is no make of any kind), and the engine runs on
+that. `mpkg install mpkg` then brings the `bash` package with it, and the
+first run that finds a bash that stays deletes the throwaway; until then
+`mpkg doctor` says so. What stage 0 and the engine both read -- the bash
+floor, where to look, the GNU mirror -- is declared once, in `lib/seed.sh`.
+State lives in `$MPKG_PREFIX/var/mpkg/{db,log,work,shell,config}`.

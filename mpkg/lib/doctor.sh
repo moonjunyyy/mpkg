@@ -106,6 +106,8 @@ mpkg::doc_tools() {
     mpkg::have_cmd c++ \
         || mpkg::doc_warn "c++ is missing (gtk, poppler and the cmake packages need it): $(mpkg::system_hint c++)"
     # Built where missing.
+    [[ -n "${MPKG_STAGE0:-}" ]] \
+        && mpkg::doc_warn "running on the throwaway bash of stage 0 (${MPKG_STAGE0}): 'mpkg install bash' builds the one that stays"
     # What unpacks the archives tar and gzip do not (lib/util.sh, "Archives"):
     # the packages that download one require the command, so its provider is
     # built with them.

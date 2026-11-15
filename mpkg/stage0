@@ -1,0 +1,220 @@
+#!/bin/sh
+# mpkg/stage0 — find a bash the engine runs on; build one where there is none.
+#
+#   stage0 <engine> [arguments]      runs <engine> [arguments] on that bash
+#
+# The engine (mpkg/mpkg) is bash, MPKG_BASH_MIN or newer. A machine may have an
+# older one (macOS ships 3.2) or none at all (the BSDs, a small container), and
+# nothing written in bash can help there. This file is what any of them can
+# run: POSIX sh, and of the system only what every install needs anyway -- a C
+# compiler, a downloader, tar and gzip.
+#
+# A bash is looked for in $MPKG_BASH, then in the prefix, on PATH and in
+# MPKG_BASH_PLACES (lib/seed.sh). Where none is new enough, stage 0 builds a
+# throwaway one in <prefix>/var/mpkg/stage0 -- and a GNU make first, through
+# its build.sh, where there is no make of any kind -- and runs the engine on
+# it, with MPKG_STAGE0 naming it. From there on everything is a package: the
+# engine installs `bash` like any other (packages/mpkg.sh asks for it then),
+# and the first run that finds a bash that stays removes the throwaway.
+#
+# install.sh and the installed bin/mpkg start here; so does the engine itself
+# when it is started on a bash that is too old.
+
+s0_say() { printf 'mpkg: %s\n' "$*" >&2; }
+s0_die() { s0_say "$@"; exit 1; }
+
+[ $# -ge 1 ] || { echo "usage: stage0 <engine> [arguments]" >&2; exit 2; }
+engine=$1; shift
+
+here=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
+. "${here}/lib/seed.sh" || exit 1
+
+# The prefix, as the engine will read it: --prefix wins over MPKG_PREFIX. What
+# follows `--` is not mpkg's. (`venv run <env> <command> --prefix ...` without
+# the `--` is the one line this reads differently from the engine; a bash found
+# through a wrong prefix is still checked before it is used.)
+prefix=${MPKG_PREFIX:-${HOME}/.local}
+s0_prev=
+for s0_a in "$@"; do
+    [ "${s0_a}" = -- ] && break
+    [ "${s0_prev}" = --prefix ] && prefix=${s0_a}
+    case "${s0_a}" in --prefix=*) prefix=${s0_a#--prefix=} ;; esac
+    s0_prev=${s0_a}
+done
+state="${prefix}/var/mpkg"
+seed="${state}/stage0"
+
+# Is <path> a bash the engine runs on?
+s0_fit() {
+    [ -f "$1" ] && [ -x "$1" ] \
+        && "$1" -c "(( BASH_VERSINFO[0] >= ${MPKG_BASH_MIN} ))" 2>/dev/null
+}
+
+# A bash that stays, in ${bash}: the prefix's own, the first fit one on PATH,
+# then the places a bare PATH leaves out.
+s0_find() {
+    bash=
+    s0_fit "${prefix}/bin/bash" && { bash="${prefix}/bin/bash"; return 0; }
+    s0_ifs=${IFS}; IFS=:; set -f
+    for s0_d in ${PATH:-}; do
+        [ -n "${bash}" ] && break
+        s0_fit "${s0_d:-.}/bash" && bash="${s0_d:-.}/bash"
+    done
+    IFS=${s0_ifs}; set +f
+    [ -n "${bash}" ] && return 0
+    for s0_d in ${MPKG_BASH_PLACES}; do
+        s0_fit "${s0_d}/bash" && { bash="${s0_d}/bash"; return 0; }
+    done
+    return 1
+}
+
+# ---------------------------------------------------------------------------
+# Building the throwaway
+# ---------------------------------------------------------------------------
+
+# The engine's own lock (mpkg::lock in lib/core.sh), in the same form: a stage
+# 0 and a running mpkg keep out of each other's way, and what a crashed one
+# leaves behind is taken over by either. Released before the engine starts.
+s0_alive() {
+    s0_out=$(kill -0 "$1" 2>&1) && return 0
+    case "${s0_out}" in *[Pp]ermitted*|*EPERM*) return 0 ;; esac
+    return 1
+}
+
+s0_lock() {
+    lock="${state}/lock"
+    s0_me=$(hostname 2>/dev/null || uname -n)
+    if ! mkdir "${lock}" 2>/dev/null; then
+        [ -f "${lock}/owner" ] || sleep 1
+        s0_host=$(sed -n 's/^host=//p' "${lock}/owner" 2>/dev/null)
+        s0_pid=$(sed -n 's/^pid=//p' "${lock}/owner" 2>/dev/null)
+        lock=
+        if [ -n "${s0_host}" ] && [ "${s0_host}" != "${s0_me}" ]; then
+            s0_die "${prefix} is locked by mpkg on ${s0_host} (pid ${s0_pid:-?}); if that run is gone: rm -rf ${state}/lock"
+        fi
+        if [ -n "${s0_pid}" ] && s0_alive "${s0_pid}"; then
+            s0_die "another mpkg (pid ${s0_pid}) is working on ${prefix}"
+        fi
+        s0_say "taking over the stale lock of pid ${s0_pid:-?}"
+        rm -rf "${state}/lock"
+        mkdir "${state}/lock" 2>/dev/null || s0_die "cannot lock ${prefix} (${state}/lock)"
+        lock="${state}/lock"
+    fi
+    printf 'host=%s\npid=%s\n' "${s0_me}" "$$" > "${lock}/owner"
+    trap 's0_unlock' EXIT
+    trap 's0_say "interrupted"; exit 130' INT TERM HUP
+}
+
+s0_unlock() {
+    [ -n "${lock:-}" ] && rm -rf "${lock}"
+    lock=
+}
+
+s0_fail() {
+    s0_say "stage 0: $*"
+    if [ -s "${log}" ]; then
+        s0_say "--- last lines of ${log} ---"
+        tail -n 20 "${log}" | sed 's/^/  | /' >&2
+    fi
+    s0_say "the other way in: a bash ${MPKG_BASH_MIN} or newer on PATH, or named in MPKG_BASH"
+    exit 1
+}
+
+s0_fetch() {    # <url> <file>
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 --retry-delay 1 -o "$2" "$1"
+    else
+        wget -q --tries=3 -O "$2" "$1"
+    fi
+}
+
+# The newest <name>-X.Y[.Z].tar.gz in the mirror's listing of <name>: the
+# release packages/gnucommon.sh would pick.
+s0_newest() {
+    s0_fetch "${MPKG_GNU_MIRROR}/$1/" "${work}/$1.listing" || return 1
+    tr '"<>/ ' '\n\n\n\n\n' < "${work}/$1.listing" \
+        | grep -E "^$1-[0-9]+\.[0-9]+(\.[0-9]+)?\.tar\.gz\$" \
+        | sed -e "s/^$1-//" -e 's/\.tar\.gz$//' \
+        | sort -u | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1
+}
+
+# Build GNU <name> from the mirror into the seed.
+#   s0_gnu <name> <how> [configure flags]
+# <how> is the shell text that builds and installs in the configured tree.
+s0_gnu() {
+    s0_name=$1 s0_how=$2; shift 2
+    s0_ver=$(s0_newest "${s0_name}") && [ -n "${s0_ver}" ] \
+        || s0_fail "no ${s0_name} release found at ${MPKG_GNU_MIRROR}/${s0_name}/"
+    s0_say "stage 0: building ${s0_name} ${s0_ver}"
+    (
+        cd "${work}" \
+            && s0_fetch "${MPKG_GNU_MIRROR}/${s0_name}/${s0_name}-${s0_ver}.tar.gz" "${s0_name}.tar.gz" \
+            && gzip -dc "${s0_name}.tar.gz" | tar -xf - \
+            && cd "${s0_name}-${s0_ver}" \
+            && ./configure --prefix="${seed}" "$@" \
+            && eval "${s0_how}"
+    ) >>"${log}" 2>&1 || s0_fail "could not build ${s0_name} ${s0_ver}"
+}
+
+s0_build() {
+    work="${state}/work/stage0"
+    log="${state}/log/stage0.log"
+    s0_say "no bash ${MPKG_BASH_MIN} or newer on this machine; stage 0 builds one to start with"
+    s0_say "stage 0: into ${seed} (log: ${log})"
+
+    command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 \
+        || s0_die "stage 0 needs curl or wget"
+    for s0_tool in tar gzip; do
+        command -v "${s0_tool}" >/dev/null 2>&1 || s0_die "stage 0 needs ${s0_tool}"
+    done
+    mkdir -p "${state}/log" || s0_die "cannot write to ${state}"
+    s0_lock
+    rm -rf "${work}" "${seed}"
+    mkdir -p "${work}" "${seed}/bin" || s0_die "cannot write to ${state}"
+    : > "${log}"
+
+    # A compiler whose output runs. On macOS cc exists without the Command
+    # Line Tools too, as a shim that only offers to install them.
+    printf 'int main(void) { return 0; }\n' > "${work}/cc-test.c"
+    ( cd "${work}" && ${CC:-cc} -o cc-test cc-test.c && ./cc-test ) >>"${log}" 2>&1 \
+        || s0_fail "a C compiler is needed to build bash, and ${CC:-cc} does not produce a program that runs"
+
+    s0_jobs=${MPKG_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null)}
+    case "${s0_jobs}" in ''|*[!0-9]*) s0_jobs=1 ;; esac
+
+    PATH="${seed}/bin:${PATH}"; export PATH
+    if command -v make >/dev/null 2>&1; then s0_make=make
+    elif command -v gmake >/dev/null 2>&1; then s0_make=gmake
+    else
+        # configure's last step sets up dependency tracking, with a make:
+        # there is none to do it with, and a single build needs no tracking.
+        s0_gnu make 'sh ./build.sh && ./make install' --disable-dependency-tracking
+        s0_make=make
+    fi
+    # shellcheck disable=SC2086  # the flags are words
+    s0_gnu bash '"${s0_make}" -j"${s0_jobs}" && "${s0_make}" install' ${MPKG_BASH_CONFIGURE}
+
+    s0_fit "${seed}/bin/bash" || s0_fail "the bash just built does not run"
+    rm -rf "${work}"
+    s0_unlock
+    trap - EXIT INT TERM HUP
+}
+
+# ---------------------------------------------------------------------------
+
+unset MPKG_STAGE0
+
+if [ -n "${MPKG_BASH:-}" ]; then
+    s0_fit "${MPKG_BASH}" || s0_die "MPKG_BASH=${MPKG_BASH} is not a bash ${MPKG_BASH_MIN} or newer"
+    exec "${MPKG_BASH}" "${engine}" "$@"
+fi
+
+if s0_find; then
+    # The throwaway of an earlier run has done its work.
+    [ -d "${seed}" ] && rm -rf "${seed}"
+    exec "${bash}" "${engine}" "$@"
+fi
+
+s0_fit "${seed}/bin/bash" || s0_build
+MPKG_STAGE0="${seed}/bin/bash"; export MPKG_STAGE0
+exec "${MPKG_STAGE0}" "${engine}" "$@"
