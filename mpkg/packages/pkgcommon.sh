@@ -97,8 +97,8 @@ mpkg::report_versions() {
 
 mpkg_link() {
     cd "${MPKG_WORK}" || return 1
-    # Replace the previous version's links before adding ours.
-    mpkg::db_installed "${MPKG_NAME}" && mpkg::unlink "${MPKG_NAME}"
+    # In place of the previous version's links, which stay as they are if
+    # this tree cannot be linked: mpkg::link checks before it changes anything.
     mpkg::link "${MPKG_NAME}" "${MPKG_DEST_NAME}"
 }
 

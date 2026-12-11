@@ -2,12 +2,12 @@
 #
 # Everything about them follows from the package name, so a GNU package script
 # is usually three lines. Set MPKG_GNU_MIRROR (in the environment or in the
-# package) to build from a closer mirror.
+# package) to build from a closer mirror; its default is in lib/seed.sh, where
+# stage 0 reads it too.
 
 mpkg_inherit srccommon
 
 MPKG_KIND="gnu"
-: "${MPKG_GNU_MIRROR:=https://ftp.kaist.ac.kr/gnu}"
 
 # Runs after the package body, so anything the body set explicitly wins.
 mpkg_describe() {

@@ -11,6 +11,9 @@ MPKG_REQUIRES_CMD=(cc)
 mpkg::make_bootstrap() {
     ! "${MPKG_MAKE:-make}" --version 2>/dev/null | grep -q 'GNU Make'
 }
+# configure's last step sets up dependency tracking, and runs a make to do it:
+# with none at all it fails there. A single build needs no tracking.
+mpkg::make_bootstrap && MPKG_CONFIGURE_FLAGS+=(--disable-dependency-tracking)
 
 mpkg_build() {
     mpkg::make_bootstrap || { mpkg_super build; return; }
@@ -21,7 +24,10 @@ mpkg_build() {
 mpkg_install() {
     mpkg::make_bootstrap || { mpkg_super install; return; }
     mpkg::step "installing into ${MPKG_SOFT}/${MPKG_DEST_NAME} with the make just built"
-    mpkg::run ./make install || mpkg::stage_failed "make: ./make install failed"
+    # MAKE is exported for configure scripts (lib/core.sh) and names a make
+    # this machine does not have; the sub-makes of the install have to be the
+    # one just built.
+    mpkg::run env "MAKE=${PWD}/make" ./make install || mpkg::stage_failed "make: ./make install failed"
 }
 
 mpkg_verify() {

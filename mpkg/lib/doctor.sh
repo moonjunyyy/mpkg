@@ -44,14 +44,17 @@ mpkg::doc_read_links() {
 # MPKG_DOC_VERDICT to ok | relink | force | reinstall (the worst found).
 mpkg::doc_manifest() {
     local label="$1" into="$2" root="$3" manifest="$4"
-    local rel t want cur
+    local rel src t want cur
     local missing=0 elsewhere=0 shadowed=0 damaged=0
     local -a eg=()
 
     while IFS= read -r rel; do
         [[ -n "${rel}" ]] || continue
+        # "<path><TAB><entry>": a link named otherwise than the entry it leads
+        # to (a command under its tree's name).
+        src="${rel#*$'\t'}"; rel="${rel%%$'\t'*}"
         t="${into}/${rel}"
-        want="${root}/${rel}"
+        want="${root}/${src}"
         MPKG_DOC_CLAIMED[$t]=1
         if [[ -n "${MPKG_DOC_LINKS[$t]+set}" ]]; then
             cur="${MPKG_DOC_LINKS[$t]}"
@@ -95,22 +98,35 @@ mpkg::doc_manifest() {
 mpkg::doc_tools() {
     mpkg::head "system tools"
     local t
-    # What mpkg does not build: missing ones are problems.
+    # What mpkg does not build. A missing one is a problem -- unless a package
+    # stands in for it (zig-cc for cc, off macOS): then the packages that
+    # require it bring that in.
     for t in cc tar gzip; do
-        if mpkg::have_cmd "${t}"; then mpkg::ok "${t}"
-        else mpkg::doc_problem "${t} is missing: $(mpkg::system_hint "${t}")"; fi
+        if mpkg::have_cmd "${t}"; then mpkg::ok "${t}"; continue; fi
+        mpkg::provider_of "${t}"
+        if [[ -n "${MPKG_PROVIDER}" ]]; then
+            mpkg::doc_warn "no ${t}: 'mpkg install ${MPKG_PROVIDER}' stands in for it; the packages that need it bring it in"
+        else
+            mpkg::doc_problem "${t} is missing: $(mpkg::system_hint "${t}")"
+        fi
     done
     if mpkg::have_cmd curl || mpkg::have_cmd wget; then mpkg::ok "downloader ($(command -v curl || command -v wget))"
     else mpkg::doc_problem "neither curl nor wget: $(mpkg::system_hint curl)"; fi
     # Only some packages need these.
     mpkg::have_cmd c++ \
         || mpkg::doc_warn "c++ is missing (gtk, poppler and the cmake packages need it): $(mpkg::system_hint c++)"
-    # macOS tar reads .tar.xz itself; GNU tar runs xz.
-    [[ "${_OS}" == macos ]] || mpkg::have_cmd xz \
-        || mpkg::doc_warn "xz is missing: .tar.xz sources (gtk, poppler, ffmpeg) cannot be unpacked; $(mpkg::system_hint xz)"
-    mpkg::have_cmd unzip \
-        || mpkg::doc_warn "unzip is missing (ninja, tree-sitter, mason): $(mpkg::system_hint unzip)"
     # Built where missing.
+    [[ -n "${MPKG_STAGE0:-}" ]] \
+        && mpkg::doc_warn "running on the throwaway bash of stage 0 (${MPKG_STAGE0}): 'mpkg install bash' builds the one that stays"
+    # What unpacks the archives tar and gzip do not (lib/util.sh, "Archives"):
+    # the packages that download one require the command, so its provider is
+    # built with them.
+    for t in $(mpkg::archive_commands); do
+        mpkg::have_cmd "${t}" && continue
+        mpkg::provider_of "${t}"
+        [[ -n "${MPKG_PROVIDER}" ]] \
+            && mpkg::doc_warn "no ${t}: 'mpkg install ${MPKG_PROVIDER}' builds one; the packages that need it bring it in"
+    done
     if "${MPKG_MAKE}" --version 2>/dev/null | grep -q 'GNU Make'; then mpkg::ok "GNU make (${MPKG_MAKE})"
     else mpkg::doc_warn "no GNU make: 'mpkg install make' builds one from cc alone"; fi
 }
@@ -292,7 +308,6 @@ mpkg::doc_repair() {
     for p in "${MPKG_DOC_RELINK[@]}"; do
         dest="$(mpkg::db_dest "${p}")"
         mpkg::step "relinking ${p}"
-        mpkg::unlink "${p}" >/dev/null
         mpkg::link "${p}" "${dest}" >/dev/null && mpkg::ok "relinked ${p}" \
             || mpkg::err "${p}: relink incomplete"
     done

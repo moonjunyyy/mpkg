@@ -27,9 +27,18 @@ mpkg manages userspace on a system it never touches. The OS, its C library,
 macOS the Command Line Tools (`xcode-select --install`), whose clang, ld and
 SDK nothing else can stand in for. Every install checks the first few;
 `mpkg doctor` checks them all and says where each one comes from on this OS.
+Elsewhere a machine without a compiler is given a seed: `zig-cc`, the
+pre-built Zig toolchain's `zig cc` under the names a C toolchain is called
+by. It carries libc headers of its own, so it needs neither a compiler
+nor the C library's development files, and the resolver brings it in exactly
+where a package requires `cc` and there is none (see "Seed compiler").
 What a C compiler and a shell alone can produce is a package, built only
 where the system lacks it: `make` (bootstrapped through GNU make's `build.sh`
-when there is no make at all), `m4`, `perl`, `pkgconf`.
+when there is no make at all), `m4`, `perl`, `pkgconf`; and what unpacks the
+archives `tar` and `gzip` do not, where a package downloads one: `xz`,
+`bzip2`, `unzip` (from `libarchive`). The bash mpkg itself runs on is one of
+these too: a machine with an old bash or none starts in `mpkg/stage0`, which
+is POSIX sh (see "Shell setup").
 
 ## Layout
 
@@ -38,11 +47,13 @@ config/               configuration, as data, that the *-config packages install
   nvim/               ~/.config/nvim
   vim/vimrc           ~/.vimrc
 mpkg/
-  mpkg                CLI entry point
+  mpkg                CLI entry point (bash)
+  stage0              finds a bash for it, or builds one (POSIX sh)
   shell/
     env.sh            what every shell, and every build, loads (POSIX sh)
     interactive.sh    what interactive bash/zsh load after it
   lib/
+    seed.sh           what stage 0 and the engine both read (POSIX sh)
     core.sh           platform detection, prefix layout, logging, build flags
     util.sh           downloads, release discovery, version compare, templates
     class.sh          the inheritance mechanism (mpkg_inherit / mpkg_super)
@@ -64,6 +75,42 @@ Each package installs into its own tree, `$MPKG_PREFIX/soft/<name>-<version>`,
 and is then symlinked into `$MPKG_PREFIX`. Versions never collide, and removing
 a package is exact: the link manifest says which paths it owns.
 
+Linking is checked before anything is changed: if a file stands where a link
+has to go, or something other than a directory where a directory has to be,
+the package is not linked at all and the links it had stay (`--force` moves
+what is in the way to `*.mpkg-orig`). The prefix's directories are the user's,
+and so is a link to a directory outside the store (`lib64 -> lib`): both are
+used as they are. A link into the store is a package's and is never written
+through; one whose tree is gone -- what a removed package left -- is deleted
+on the way, as `mpkg prune` would.
+
+In the prefix a tree shows under two kinds of name. Every command is linked
+under its tree's name as well -- `bin/git-2.56.1-git` beside `bin/git` --
+which no other tree can want, so two packages with a command of the same
+name never hide one another altogether. The plain paths (`bin/git`,
+`lib/...`) are what a package claims, and a path that is in several trees
+goes to the strongest claim:
+
+| `MPKG_CLAIM` | the package |
+| --- | --- |
+| `take` (the default) | takes its plain paths |
+| `yield` | takes them until a package that takes them is there (`zig-cc`: its `ar`, `ranlib` and `ld` are stand-ins) |
+| `none` | takes no plain path: only its commands, under the tree's name (`gcc`: `gcc-16.2.0-gcc`) |
+
+Between equal claims the package that has a path keeps it, and the one being
+linked is told. `mpkg link <pkg>` is your choice: the package takes its plain
+paths, from an equal claim too, and even where it declares less (which is
+remembered across upgrades). `mpkg unlink <pkg>` gives them up again and
+leaves the names under the tree's. A path a package lets go of -- unlinked,
+removed, or upgraded to a version without it -- passes to the strongest of
+the other packages that have it. An environment is a choice in itself, so in
+one `none` counts as `take`.
+
+Only commands have the second name: a library or a header is found by the
+one name it has, which is why a `none` package's are not linked at all. And
+a program that decides what to do from the name it is called by (`unxz`, which
+is `xz`) may not know itself under the tree's name.
+
 ## Commands
 
 | command | what it does |
@@ -75,7 +122,9 @@ a package is exact: the link manifest says which paths it owns.
 | `list` / `available` | installed / installable |
 | `info <pkg>` | metadata, dependencies, install state |
 | `deps <pkg>` / `order <pkg>...` | dependency tree / resolved install order |
-| `link`, `unlink`, `relink`, `prune` | repair the symlink farm |
+| `link <pkg>` | link a package into the prefix as your choice: it takes its plain names (see "Layout") |
+| `unlink <pkg>` | the package gives its plain names up; its files and the names under its tree's stay |
+| `relink`, `prune` | repair the symlink farm: link everything as it claims; drop links to trees that are gone |
 | `adopt` | register trees already in `soft/` that predate the database |
 | `doctor [--fix]` | check the prefix and every link in it (see below) |
 | `venv <sub> ...` | environments: create, add, rm, update, list, delete, activate, run |
@@ -102,8 +151,9 @@ $ mpkg update
 ```
 
 The result is cached in `var/mpkg/updates`; `mpkg list` marks those packages.
-Packages run by their own installers (rustup, nvm, uv, starship, Oh My Zsh)
-are not checked, and neither are config and meta packages. For `mpkg` itself
+Packages run by their own installers (rustup, nvm, uv, elan, install-tl,
+starship, Oh My Zsh) are not checked, and neither are config and meta
+packages. For `mpkg` itself
 a "newer version" means the checkout has changed since it was installed.
 
 With `shell-config` installed, every interactive bash/zsh says so at start:
@@ -174,7 +224,19 @@ mpkg venv list [media]
 Packages are still built and installed through the base prefix, because
 configure scripts need their dependencies' headers and libraries there;
 `venv add` installs anything missing into the base first. Packages managed by
-their own installers (rust, nodejs, uv, rvm) have no tree and are skipped.
+their own installers (rust, nodejs, uv, rvm, lean, texlive) have no tree and
+are skipped.
+
+What a package claims of the base prefix's plain names (`MPKG_CLAIM`, see
+"Layout") does not bind an environment, which is a choice in itself. A
+package that claims `none` there -- `gcc`, which as a second compiler in the
+base prefix would be `cc` for every build after it -- is under its plain
+names in an environment:
+
+```
+mpkg venv create gcc gcc               # builds it (GCC's own bootstrap)
+mpkg venv run gcc -- gcc --version     # in the base prefix: gcc-16.2.0-gcc --version
+```
 Libraries resolve through the base prefix's `lib/` at run time (rpath), so a
 pinned tree keeps using the base's current copy of a shared library with the
 same soname.
@@ -223,7 +285,7 @@ above an extension rather than a replacement, at any inheritance depth.
 | `gnomecommon` | GNOME projects, newest stable (even minor) from `cache.json` (gtk) | as `mesoncommon` |
 | `pwmtcommon` | pwmt.org projects, URLs derived from the name (girara, zathura) | as `mesoncommon` |
 | `cmakecommon` | source tarball built with CMake (poppler) | as `srccommon` |
-| `scriptcommon` | upstream installer scripts (rustup, nvm, uv) | guard, fetch, install |
+| `scriptcommon` | upstream installer scripts (rustup, nvm, uv, elan, install-tl) | guard, fetch, install |
 | `configcommon` | configuration from `config/`, installed into the home directory | discover, install |
 | `metacommon` | dependencies only (`workspace`, `toolchain`) | — |
 
@@ -239,6 +301,12 @@ the compiler would not find `zlib.h` by itself (the SDK on macOS,
 `/usr/include` elsewhere). Libraries built for that reason are static and
 position-independent (zlib, libyaml, ncurses), so they never shadow the
 system's copies on `LD_LIBRARY_PATH`.
+
+What unpacks a package's download follows from its suffix, so a package
+declares nothing: a `.zip` asset requires `unzip`; a `.tar.xz` or `.tar.bz2`
+tarball requires `xz` or `bzip2` where `tar` is GNU tar, which runs them, and
+nothing where it is bsdtar (macOS), which has them built in. The table is
+`MPKG_ARCHIVE_UNPACKERS` and `MPKG_ARCHIVE_FILTERS` in `lib/util.sh`.
 
 ### Hooks
 
@@ -372,6 +440,26 @@ is built to look for plugins in `$MPKG_PREFIX/lib/zathura`, where each
 plugin's links land. GTK's GSettings schemas are compiled in
 `$MPKG_PREFIX/share/glib-2.0/schemas`, found through `XDG_DATA_DIRS`.
 
+## GCC
+
+`mpkg install gcc` builds the newest GCC release with the machine's compiler
+and then with itself: GCC's three-stage bootstrap, which also compares the
+last two stages. gmp, mpfr, mpc and isl are built in its tree. It takes long
+(the compiler is built three times); `MPKG_GCC_BOOTSTRAP=no` builds it once,
+and `MPKG_GCC_LANGUAGES` (default `c,c++`) is what `--enable-languages` gets.
+It claims no plain name (`MPKG_CLAIM=none`, see "Layout"): in the base
+prefix it is `gcc-16.2.0-gcc`, `gcc-16.2.0-g++` and so on, and nothing of it
+stands in `lib/`. Its tree has `cc` and `c++` beside `gcc` and `g++`: in an
+environment that holds it every name is this compiler, and what it builds
+finds its `libstdc++` while the environment is active.
+
+It is built from its own tree and the system alone: the prefix's headers
+and libraries are out of view for the whole build, and configure gets no
+`CFLAGS`, so GCC's own defaults apply. GCC needs an assembler and a linker
+(the system's binutils) and compiles against the system's C library, whose
+headers have to be installed; the C library is the one part of a toolchain
+mpkg does not build.
+
 ## Go
 
 `mpkg install go` installs the newest stable Go from go.dev, after checking
@@ -382,16 +470,91 @@ sets `GOPATH` (`~/go`) unless it is set, and puts `$GOBIN`, or else
 `go install` builds is found by every new shell, and by mpkg's later builds.
 `go` is part of `workspace`.
 
+## Seed compiler
+
+`zig` installs the newest Zig release for this platform (Linux, macOS and the
+BSDs; the archive is checked against the SHA-256 in ziglang.org's download
+index), and `zig-cc` puts one-line wrappers on `PATH`: `cc` and `c++`
+(`zig cc`, `zig c++`; `gcc` and `g++` are the same, as on macOS), `ar`,
+`ranlib` and `ld`. What they build runs on the system's C library and finds
+the system's and the prefix's libraries like any compiler's output; C++ uses
+zig's own libc++.
+
+`zig-cc` provides `cc`, so on a machine without one `mpkg install git` plans
+`jq zig zig-cc make ...` by itself, and from `make` on everything is built as
+usual. It is not selected on macOS (the Command Line Tools are the compiler
+there), nor to fill in for a missing `c++` next to an existing `cc`.
+
+It is a seed, not a toolchain: there is no `nm`, no `strip` and no `as` in
+it. What only compiles and links builds with it alone -- `make`, `bash`,
+`zlib`, `xz`, `bzip2`, `ncurses` (unstripped where there is no `strip`),
+`pkgconf`, `lua`, `m4`, `libarchive`, `openssl`. A package that calls one of
+the missing tools requires it (`curl` requires `nm`: its libtool asks it for
+the export list of `libcurl.so`), and `binutils`, built by the seed,
+provides them. binutils has an `ar`, a `ranlib` and an `ld` of its own:
+`zig-cc` claims its stand-ins with `yield` (see "Layout"), so they give way
+to binutils' and come back if binutils is removed. gprofng is left out of a
+binutils built this way, since `zig cc` does not pass its `-Wl,-lrt` on to
+the linker.
+
+One thing `zig cc` does differently from a compiler is undone in the
+wrappers: it searches its own and the system's include directories before
+those given with `-isystem`, so `cc` and `c++` hand them over as `-I`.
+
+`MPKG_ZIG_CC_FLAGS` (default `-fno-sanitize=undefined`: without an
+optimization level `zig cc` traps on undefined behaviour, which no `cc` does
+unasked) is what every compile is given. `MPKG_ZIG_MIRROR` names a
+[community mirror](https://ziglang.org/download/community-mirrors/) to
+download the archive from; the index and the checksum still come from
+ziglang.org. The archive is `.tar.xz`: a machine that has neither a compiler
+nor `xz` (and whose `tar` does not read xz itself) cannot start, and mpkg
+reports the cycle `zig-cc -> zig -> xz -> zig-cc`; `xz` has to come from the
+system there.
+
+## Lean
+
+`mpkg install lean` runs elan's installer and then fetches the default
+toolchain (`MPKG_LEAN_TOOLCHAIN`, default `stable`), which the installer only
+records. elan lives in `~/.elan` (`ELAN_HOME`); its `bin/`, which `MPKG_ENV`
+puts on `PATH`, holds proxies named `lean` and `lake` that run the toolchain a
+project's `lean-toolchain` file pins, fetched on first use, and the default
+one elsewhere. That is what the Neovim configuration's `lean` module needs on
+`PATH`. A toolchain is about 3 GB (4.35.0), so `lean` is an optional part of
+`workspace`: `mpkg install --with-optional workspace`.
+
+## TeX Live
+
+`mpkg install texlive` downloads TeX Live's installer, `install-tl`, and runs
+it without interaction. Release YYYY goes to `$MPKG_PREFIX/texlive/YYYY`
+(`TEXLIVE_INSTALL_PREFIX` names another root) and belongs to the user, so
+`tlmgr install` and `tlmgr update --self --all` need no root.
+`MPKG_TEXLIVE_SCHEME` chooses what is installed: `full` by default, which is
+everything and what upstream recommends (about 10 GB installed and 5 GB to
+download for the 2026 release); `medium` is about 3 GB, `small` 1.2 GB,
+`basic` 0.3 GB. `MPKG_TEXLIVE_REPO` is the repository (default:
+`mirror.ctan.org`, which redirects to a mirror nearby).
+
+Nothing is linked into the prefix. When a shell starts, the package's fragment
+puts `texlive/YYYY/bin/<platform>` of the newest release that runs on this
+machine on `PATH`. After installing, mpkg builds a one-line document with
+`pdflatex` and fails the install if no PDF comes out: `install-tl` itself
+finishes even when building the formats failed. A release stops changing when
+the next one comes out; `mpkg install --force texlive` then installs the new
+year beside the old one, which can be deleted by hand. Like `lean`, `texlive`
+is an optional part of `workspace`.
+
 ## Environment
 
 `MPKG_PREFIX` (default `$HOME/.local`), `MPKG_WORK`, `MPKG_JOBS`,
-`MPKG_GNU_MIRROR`, `SSL_CERT_FILE`, `MPKG_OS`, `MPKG_ARCH`, `MPKG_MAKE`
+`MPKG_GNU_MIRROR`, `MPKG_BASH` (the bash to run on, instead of the one stage 0
+finds), `SSL_CERT_FILE`, `MPKG_OS`, `MPKG_ARCH`, `MPKG_MAKE`
 (GNU make; `gmake` is picked up on the BSDs), `MPKG_GIT_RUST` (`yes`/`no`;
 by default git's Rust parts are built only when a working `cargo` exists,
 otherwise git is built with `NO_RUST`), `MPKG_UPDATE_INTERVAL` and
 `MPKG_NO_UPDATE_CHECK` (see "Updates and upgrade notices"), `MPKG_SYSINC`
 (the system header directories `mpkg::have_header` searches; default the SDK
-on macOS, `/usr/local/include:/usr/include` elsewhere).
+on macOS, `/usr/local/include:/usr/include` elsewhere), `MPKG_LEAN_TOOLCHAIN`
+(see "Lean"), `MPKG_TEXLIVE_SCHEME` and `MPKG_TEXLIVE_REPO` (see "TeX Live").
 
 Commands that change the prefix take a lock, `$MPKG_PREFIX/var/mpkg/lock`, so
 two mpkg runs cannot interleave. A lock left by a crashed run on the same host
@@ -427,6 +590,16 @@ part of `workspace` where zsh exists. `env.sh` moves the prefix to the front
 of `PATH` rather than only adding it, so macOS's `path_helper` cannot push it
 behind `/usr/bin`. `mpkg env` prints the block.
 
-mpkg needs bash 4 or newer. On macOS, where `/bin/bash` is 3.2, it re-runs
-itself under Homebrew's or MacPorts' bash when one is installed. State lives in
-`$MPKG_PREFIX/var/mpkg/{db,log,work,shell,config}`.
+mpkg needs bash 4 or newer, and does not need the machine to have one.
+`install.sh` and the installed `bin/mpkg` are POSIX sh and start in
+`mpkg/stage0`, which looks for a fit bash in `MPKG_BASH`, the prefix, `PATH`,
+then Homebrew's and MacPorts' directories; `mpkg/mpkg` started on an older
+bash goes the same way. Where there is none -- macOS ships 3.2, the BSDs and
+small containers none at all -- stage 0 builds a throwaway bash in
+`var/mpkg/stage0` with the C compiler, a downloader, `tar` and `gzip` (and a
+GNU make first, where there is no make of any kind), and the engine runs on
+that. `mpkg install mpkg` then brings the `bash` package with it, and the
+first run that finds a bash that stays deletes the throwaway; until then
+`mpkg doctor` says so. What stage 0 and the engine both read -- the bash
+floor, where to look, the GNU mirror -- is declared once, in `lib/seed.sh`.
+State lives in `$MPKG_PREFIX/var/mpkg/{db,log,work,shell,config}`.

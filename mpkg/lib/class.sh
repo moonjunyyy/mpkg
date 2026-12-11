@@ -106,6 +106,11 @@ mpkg::fields_reset() {
     MPKG_REQUIRES_CMD=()
     # Commands this package puts on PATH, for the above.
     MPKG_PROVIDES_CMD=()
+    # What the package claims of the plain paths of the base prefix, where
+    # another package may have the same ones (lib/link.sh): take; yield, to a
+    # package that takes them; none, its commands being linked under the
+    # tree's name only.
+    MPKG_CLAIM="take"
 
     # What the package adds to every shell, and to the builds after it
     # (lib/shell.sh): MPKG_ENV directives, plus mpkg_shell_env / mpkg_shell_rc.
@@ -161,7 +166,8 @@ mpkg::fields_reset() {
     MPKG_GUARD_DIR=""
     MPKG_SCRIPT_URL=""
     MPKG_SCRIPT_FILE="install_${MPKG_NAME//-/_}.sh"
-    MPKG_SCRIPT_RUNNER=(bash)
+    # The bash mpkg itself runs on: `bash` need not be on PATH (mpkg/stage0).
+    MPKG_SCRIPT_RUNNER=("${BASH}")
     MPKG_SCRIPT_ARGS=()
     MPKG_SCRIPT_ENV=()
 }
@@ -191,4 +197,22 @@ mpkg::class_load() {
     . "${file}" || { mpkg::err "failed to load package script ${file}"; return 1; }
     mpkg::class_seal
     mpkg::optional describe
+    case "${MPKG_CLAIM}" in
+        take|yield|none) ;;
+        *) mpkg::err "${name}: MPKG_CLAIM is '${MPKG_CLAIM}' (take, yield or none)"; return 1 ;;
+    esac
+    mpkg::archive_requires
+}
+
+# What the loaded class downloads says which commands unpack it (lib/util.sh,
+# "Archives"). They join MPKG_REQUIRES_CMD, so the resolver brings in their
+# providers (xz, bzip2, libarchive's unzip) on a machine without them.
+mpkg::archive_requires() {
+    local f
+    for f in "${MPKG_TARBALL}" "${MPKG_TARBALL_URL}" "${MPKG_ASSET}" "${MPKG_ASSET_URL}"; do
+        mpkg::archive_tool "${f}"
+        [[ -n "${MPKG_ARCHIVE_TOOL}" && " ${MPKG_REQUIRES_CMD[*]} " != *" ${MPKG_ARCHIVE_TOOL} "* ]] \
+            && MPKG_REQUIRES_CMD+=("${MPKG_ARCHIVE_TOOL}")
+    done
+    return 0
 }

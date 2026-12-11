@@ -24,6 +24,9 @@ MPKG_DEPENDS=(
     starship
     shell-config
 )
+# Only with --with-optional: several GB each (a Lean toolchain, the full TeX
+# Live). `mpkg install lean texlive` adds them on a machine that wants them.
+MPKG_OPTDEPENDS=(lean texlive)
 
 # Oh My Zsh only where there is a zsh to run it.
 mpkg_describe() {

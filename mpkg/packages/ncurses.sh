@@ -28,6 +28,10 @@ MPKG_CONFIGURE_FLAGS=(
     '--with-terminfo-dirs=${MPKG_PREFIX}/share/terminfo:/etc/terminfo:/lib/terminfo:/usr/share/terminfo:/usr/lib/terminfo'
 )
 
+# `make install` strips what it installs, and stops where there is no strip
+# (a machine whose compiler is the seed, packages/zig-cc.sh).
+mpkg::have_cmd strip || MPKG_CONFIGURE_FLAGS+=(--disable-stripping)
+
 # The static archives must still be position-independent, or linking them
 # into anything shared (or a PIE, the default on most distros) fails.
 mpkg_configure() {
